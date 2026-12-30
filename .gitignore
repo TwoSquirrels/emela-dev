@@ -1,0 +1,19 @@
+# Cloned repositories and worktrees (recreated via ./setup.sh)
+/emela/
+/emela-2/
+/spec/
+/x/
+/emela-selfhost/
+
+# Local private notes (never pushed)
+/private/
+
+# Benchmark build outputs and temporary profiles
+/bench/target/
+*.cpuprofile
+
+# Local tool / editor / AI scratch
+/.claude/
+__pycache__/
+*.pyc
+.DS_Store

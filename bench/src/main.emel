@@ -1,0 +1,464 @@
+import Std.Array.{Array}
+import Std.Bytes.{Bytes}
+import Std.Dynamic.{Dynamic}
+import Std.Json
+import Std.Map.{Map}
+import Std.Process.{Args, Stdout, SystemArgs, SystemStdout}
+
+# ---- 1. vm_match: 10-variant enum match dispatch + tight loop ----
+
+enum Op {
+  AddConst(n: Int)
+  SubConst(n: Int)
+  MulConst(n: Int)
+  XorConst(n: Int)
+  RotMix(shift: Int)
+  SwapAcc
+  AddPair
+  SubPair
+  ClampPos
+  Nop
+}
+
+fn make_program(len: Int) -> Array[Op] {
+  List.range(0, len)
+    |> List.map(|i| {
+      (i % 10) match {
+        0 -> AddConst(n: i * 3 + 7)
+        1 -> SubConst(n: i + 1)
+        2 -> MulConst(n: (i % 7) + 3)
+        3 -> XorConst(n: i * 17 + 13)
+        4 -> RotMix(shift: (i % 5) + 1)
+        5 -> SwapAcc
+        6 -> AddPair
+        7 -> SubPair
+        8 -> ClampPos
+        _ -> Nop
+      }
+    })
+    |> Array.from_list
+}
+
+fn run_vm_pass(ops: Array[Op], i: Int, n: Int, a: Int, b: Int) -> (Int, Int) {
+  if i >= n {
+    (a, b)
+  } else {
+    Array.get(ops, i) match {
+      None -> (a, b)
+      Some(op) -> {
+        (na, nb) = op match {
+          AddConst(k) -> (a + k, b)
+          SubConst(k) -> (a - k, b)
+          MulConst(k) -> (a * k, b)
+          XorConst(k) -> (a.bit_xor(k), b)
+          RotMix(s)   -> (a.shift_left(s).bit_xor(b.shift_right_unsigned(s)), b + 1)
+          SwapAcc     -> (b, a)
+          AddPair     -> (a + b, b)
+          SubPair     -> (a - b, b + 3)
+          ClampPos    -> (if a < 0 { -a } else { a }, b)
+          Nop         -> (a, b)
+        }
+        run_vm_pass(ops, i + 1, n, na, nb)
+      }
+    }
+  }
+}
+
+fn run_vm_rounds(ops: Array[Op], rounds: Int, a: Int, b: Int) -> Int {
+  if rounds <= 0 {
+    a.bit_xor(b)
+  } else {
+    (na, nb) = run_vm_pass(ops, 0, Array.size(ops), a, b)
+    run_vm_rounds(ops, rounds - 1, na, nb)
+  }
+}
+
+fn bench_vm_match(rounds: Int) -> Int {
+  ops = make_program(256)
+  run_vm_rounds(ops, rounds, 1234567, 890123)
+}
+
+# ---- 2. array_chain_fold: Float vector elementwise ops + Array.fold ----
+
+fn vec_scale(xs: Array[Float], k: Float) -> Array[Float] {
+  Array.from_list(
+    List.range(0, Array.size(xs))
+      |> List.map(|i| Array.get(xs, i).or(0.0) * k),
+  )
+}
+
+fn vec_add(xs: Array[Float], ys: Array[Float]) -> Array[Float] {
+  if Array.size(xs) != Array.size(ys) {
+    panic("size mismatch")
+  }
+  Array.from_list(
+    List.range(0, Array.size(xs))
+      |> List.map(|i| Array.get(xs, i).or(0.0) + Array.get(ys, i).or(0.0)),
+  )
+}
+
+fn vec_sub(xs: Array[Float], ys: Array[Float]) -> Array[Float] {
+  if Array.size(xs) != Array.size(ys) {
+    panic("size mismatch")
+  }
+  Array.from_list(
+    List.range(0, Array.size(xs))
+      |> List.map(|i| Array.get(xs, i).or(0.0) - Array.get(ys, i).or(0.0)),
+  )
+}
+
+fn sum_array(xs: Array[Float]) -> Float {
+  Array.fold(xs, from: 0.0, f: |acc, x| acc + x)
+}
+
+fn run_array_chain(
+  a: Array[Float],
+  b: Array[Float],
+  c: Array[Float],
+  rounds: Int,
+  acc: Float,
+) -> Float {
+  if rounds <= 0 {
+    acc
+  } else {
+    v = vec_sub(vec_add(a, vec_scale(b, 1.5)), c)
+    run_array_chain(a, b, c, rounds - 1, acc + sum_array(v))
+  }
+}
+
+fn bench_array_chain_fold(rounds: Int) -> Int {
+  n = 2000
+  a = Array.from_list(List.range(0, n) |> List.map(|i| Float.from_int(i % 97) * 0.25))
+  b = Array.from_list(List.range(0, n) |> List.map(|i| Float.from_int(i % 53) * 0.5))
+  c = Array.from_list(List.range(0, n) |> List.map(|i| Float.from_int(i % 31) * 0.125))
+  Float.truncate(run_array_chain(a, b, c, rounds, 0.0))
+}
+
+# ---- 3. array_sort_int ----
+
+fn lcg_next(seed: Int) -> Int {
+  seed * 1664525 + 1013904223
+}
+
+fn make_int_array(n: Int) -> Array[Int] {
+  build_ints(n, 42, []) |> Array.from_list
+}
+
+fn build_ints(n: Int, seed: Int, acc: List[Int]) -> List[Int] {
+  if n <= 0 {
+    acc
+  } else {
+    s = lcg_next(seed)
+    build_ints(n - 1, s, [s, ..acc])
+  }
+}
+
+fn run_sort_int(xs: Array[Int], rounds: Int, acc: Int) -> Int {
+  if rounds <= 0 {
+    acc
+  } else {
+    sorted = Array.sort(xs)
+    first = Array.get(sorted, 0).or(0)
+    last = Array.get(sorted, Array.size(sorted) - 1).or(0)
+    run_sort_int(xs, rounds - 1, acc + first + last)
+  }
+}
+
+fn bench_array_sort_int(rounds: Int) -> Int {
+  xs = make_int_array(4000)
+  run_sort_int(xs, rounds, 0)
+}
+
+# ---- 4. array_sort_str ----
+
+fn make_str_array(n: Int) -> Array[String] {
+  build_strs(n, 1337, []) |> Array.from_list
+}
+
+fn build_strs(n: Int, seed: Int, acc: List[String]) -> List[String] {
+  if n <= 0 {
+    acc
+  } else {
+    s = lcg_next(seed)
+    key = "chan_#{s.bit_and(1023)}/sub_#{s.shift_right_unsigned(10).bit_and(255)}/item_#{n}"
+    build_strs(n - 1, s, [key, ..acc])
+  }
+}
+
+fn run_sort_str(xs: Array[String], rounds: Int, acc: Int) -> Int {
+  if rounds <= 0 {
+    acc
+  } else {
+    sorted = Array.sort(xs)
+    first = Array.get(sorted, 0).or("")
+    last = Array.get(sorted, Array.size(sorted) - 1).or("")
+    run_sort_str(xs, rounds - 1, acc + first.byte_size() + last.byte_size())
+  }
+}
+
+fn bench_array_sort_str(rounds: Int) -> Int {
+  xs = make_str_array(2000)
+  run_sort_str(xs, rounds, 0)
+}
+
+# ---- 5. list_ops: cons, map, filter, reverse, sort ----
+
+fn build_list(n: Int, seed: Int, acc: List[Int]) -> List[Int] {
+  if n <= 0 {
+    acc
+  } else {
+    s = lcg_next(seed)
+    build_list(n - 1, s, [s.bit_and(65535), ..acc])
+  }
+}
+
+fn run_list_ops(rounds: Int, acc: Int) -> Int {
+  if rounds <= 0 {
+    acc
+  } else {
+    xs = build_list(3000, 99 + rounds, [])
+    ys = xs
+      |> List.map(|x| x * 3 + 1)
+      |> List.filter(|x| x.bit_and(1) == 0)
+      |> List.reverse
+      |> List.sort
+    s = ys.fold(from: 0, f: |a, x| a + x)
+    run_list_ops(rounds - 1, acc + s)
+  }
+}
+
+fn bench_list_ops(rounds: Int) -> Int {
+  run_list_ops(rounds, 0)
+}
+
+# ---- 6. map_int: Std.Map[Int, Int] insert / update / get ----
+
+fn map_int_insert(n: Int, seed: Int, m: Map[Int, Int]) -> Map[Int, Int] {
+  if n <= 0 {
+    m
+  } else {
+    s = lcg_next(seed)
+    k = s.shift_right_unsigned(8).bit_and(4095)
+    m2 = m.update(k, |cur| Some(cur.or(0) + 1))
+    map_int_insert(n - 1, s, m2)
+  }
+}
+
+fn map_int_lookup(n: Int, seed: Int, m: Map[Int, Int], acc: Int) -> Int {
+  if n <= 0 {
+    acc
+  } else {
+    s = lcg_next(seed)
+    k = s.shift_right_unsigned(8).bit_and(4095)
+    v = m.get(k).or(0)
+    map_int_lookup(n - 1, s, m, acc + v)
+  }
+}
+
+fn bench_map_int(ops: Int) -> Int {
+  m = map_int_insert(ops, 777, Map.empty())
+  map_int_lookup(ops, 777, m, m.size())
+}
+
+# ---- 7. map_str: Std.Map[String, Int] insert / update / get ----
+
+fn make_key_pool(n: Int) -> Array[String] {
+  List.range(0, n)
+    |> List.map(|i| "general/project_#{i % 32}/channel_#{i}")
+    |> Array.from_list
+}
+
+fn map_str_insert(n: Int, seed: Int, pool: Array[String], m: Map[String, Int]) -> Map[String, Int] {
+  if n <= 0 {
+    m
+  } else {
+    s = lcg_next(seed)
+    idx = s.shift_right_unsigned(8).bit_and(1023)
+    k = Array.get(pool, idx).or("")
+    m2 = m.update(k, |cur| Some(cur.or(0) + 1))
+    map_str_insert(n - 1, s, pool, m2)
+  }
+}
+
+fn map_str_lookup(
+  n: Int,
+  seed: Int,
+  pool: Array[String],
+  m: Map[String, Int],
+  acc: Int,
+) -> Int {
+  if n <= 0 {
+    acc
+  } else {
+    s = lcg_next(seed)
+    idx = s.shift_right_unsigned(8).bit_and(1023)
+    k = Array.get(pool, idx).or("")
+    v = m.get(k).or(0)
+    map_str_lookup(n - 1, s, pool, m, acc + v)
+  }
+}
+
+fn bench_map_str(ops: Int) -> Int {
+  pool = make_key_pool(1024)
+  m = map_str_insert(ops, 777, pool, Map.empty())
+  map_str_lookup(ops, 777, pool, m, m.size())
+}
+
+# ---- 8. json_roundtrip: Std.Json.parse + Std.Json.to_string ----
+
+fn make_json_payload(items: Int) -> String {
+  rows = List.range(0, items)
+    |> List.map(|i| {
+      "{\"id\":#{i},\"name\":\"user_#{i}\",\"active\":#{if i % 2 == 0 { "true" } else { "false" }},\"score\":#{i}.5,\"tags\":[\"alpha\",\"beta_#{i % 10}\",\"line\\n#{i}\"]}"
+    })
+  "{\"version\":1,\"count\":#{items},\"items\":[#{rows.join(",")}]}"
+}
+
+fn run_json(payload: String, rounds: Int, acc: Int) -> Int {
+  if rounds <= 0 {
+    acc
+  } else {
+    len = (Json.parse(payload) escape {
+      _ -> Dynamic.Null
+    })
+      |> Json.to_string
+      |> String.byte_size
+    run_json(payload, rounds - 1, acc + len)
+  }
+}
+
+fn bench_json_roundtrip(rounds: Int) -> Int {
+  payload = make_json_payload(40)
+  run_json(payload, rounds, 0)
+}
+
+# ---- 9. bytes_codec: UTF-8, hex, base64, byte scan ----
+
+fn scan_bytes(b: Bytes, i: Int, n: Int, acc: Int) -> Int {
+  if i >= n {
+    acc
+  } else {
+    Bytes.get(b, i) match {
+      Some(x) -> scan_bytes(b, i + 1, n, acc + x)
+      None    -> acc
+    }
+  }
+}
+
+fn run_bytes_codec(text: String, rounds: Int, acc: Int) -> Int {
+  if rounds <= 0 {
+    acc
+  } else {
+    b = Bytes.encode_utf8(text)
+    s = Bytes.decode_utf8(b).or("")
+    h = Bytes.to_hex(b)
+    b2 = Bytes.from_hex(h).or(b)
+    b64 = Bytes.to_base64(b2)
+    b3 = Bytes.from_base64(b64).or(b2)
+    chk = scan_bytes(b3, 0, Bytes.size(b3), s.byte_size())
+    run_bytes_codec(text, rounds - 1, acc + chk)
+  }
+}
+
+fn bench_bytes_codec(rounds: Int) -> Int {
+  chunk = "Hello Emela World 0123456789! 日本語テスト🚀 "
+  text = List.range(0, 32) |> List.map(|_| chunk) |> List.join("")
+  run_bytes_codec(text, rounds, 0)
+}
+
+# ---- 10. string_ops: byte_size, ascii_lower, trim, split, join, Int/Float.parse ----
+
+fn run_string_ops(line: String, rounds: Int, acc: Int) -> Int {
+  if rounds <= 0 {
+    acc
+  } else {
+    parts = line.trim().to_ascii_lowercase().split(",")
+    joined = parts.join(";")
+    sum_nums = parts.fold(from: 0, f: |a, p| {
+      n = Int.parse(p) escape {
+        _ -> {
+          f = Float.parse(p) escape {
+            _ -> 0.0
+          }
+          Float.truncate(f)
+        }
+      }
+      a + n
+    })
+    run_string_ops(line, rounds - 1, acc + joined.byte_size() + sum_nums)
+  }
+}
+
+fn bench_string_ops(rounds: Int) -> Int {
+  line = "  Alpha,12345,Beta,-678,3.14159,GAMMA,99999,Delta,42.5,Epsilon,0,Zeta,1024  "
+  run_string_ops(line, rounds, 0)
+}
+
+# ---- 11. records_escape: record updates, closures, fail/escape ----
+
+type Particle(x: Float, y: Float, vx: Float, vy: Float, mass: Float)
+
+error OutOfBounds(step: Int)
+
+fn step_particle(p: Particle, dt: Float, step: Int) -> Particle fails OutOfBounds {
+  nx = p.x + p.vx * dt
+  ny = p.y + p.vy * dt
+  nvx = p.vx - nx * 0.001
+  nvy = p.vy - ny * 0.001
+  if step % 1024 == 1023 {
+    fail OutOfBounds(step:)
+  }
+  Particle(x: nx, y: ny, vx: nvx, vy: nvy, ..p)
+}
+
+fn apply_twice[A](f: fn(A) -> A, x: A) -> A {
+  f(f(x))
+}
+
+fn run_records_escape(p: Particle, n: Int, escapes: Int) -> Int {
+  if n <= 0 {
+    Float.truncate(p.x * 1000.0 + p.y * 1000.0) + escapes
+  } else {
+    next_p = step_particle(p, 0.01, n) escape {
+      OutOfBounds(_) -> apply_twice(|q| Particle(vx: q.vx * 0.99, vy: q.vy * 0.99, ..q), p)
+    }
+    e2 = if n % 1024 == 1023 { escapes + 1 } else { escapes }
+    run_records_escape(next_p, n - 1, e2)
+  }
+}
+
+fn bench_records_escape(n: Int) -> Int {
+  p0 = Particle(x: 1.0, y: 2.0, vx: 0.5, vy: -0.25, mass: 1.0)
+  run_records_escape(p0, n, 0)
+}
+
+# ---- Dispatcher ----
+
+fn main() {
+  with SystemArgs, SystemStdout {
+    args <- Args
+    stdout <- Stdout
+    name = args.get(0).or("all")
+    n_arg = args.get(1) match {
+      Some(s) -> Int.parse(s) escape {
+        _ -> 0
+      }
+      None -> 0
+    }
+    result = name match {
+      "vm_match"         -> bench_vm_match(if n_arg > 0 { n_arg } else { 4000 })
+      "array_chain_fold" -> bench_array_chain_fold(if n_arg > 0 { n_arg } else { 400 })
+      "array_sort_int"   -> bench_array_sort_int(if n_arg > 0 { n_arg } else { 40 })
+      "array_sort_str"   -> bench_array_sort_str(if n_arg > 0 { n_arg } else { 20 })
+      "list_ops"         -> bench_list_ops(if n_arg > 0 { n_arg } else { 40 })
+      "map_int"          -> bench_map_int(if n_arg > 0 { n_arg } else { 80000 })
+      "map_str"          -> bench_map_str(if n_arg > 0 { n_arg } else { 40000 })
+      "json_roundtrip"   -> bench_json_roundtrip(if n_arg > 0 { n_arg } else { 30 })
+      "bytes_codec"      -> bench_bytes_codec(if n_arg > 0 { n_arg } else { 80 })
+      "string_ops"       -> bench_string_ops(if n_arg > 0 { n_arg } else { 8000 })
+      "records_escape"   -> bench_records_escape(if n_arg > 0 { n_arg } else { 500000 })
+      _                  -> -1
+    }
+    stdout.print_line("#{name}: #{result}")
+  }
+}
