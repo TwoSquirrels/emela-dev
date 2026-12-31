@@ -16,18 +16,19 @@
 - ツール環境: `node` v26.15.1、`bun` 1.5.0・`hyperfine` 2.0.0・`wasmtime` 52.0.1（[mise.toml](mise.toml)）、`rustc` / `cargo` 1.98.0、`gcc` 14.2.0、`clang` 18.1.3、Intel Core 7 240H（WSL2）
 - コンパイル時間メモ（release、`bench/` 464 行＋std）: `check` 114 ms、`build --target js` 165 ms、`build --target wasm` 205 ms、`build --target native` 6,065 ms（約 96% が `gcc` による `emela_runtime.c` コンパイル）。
 
-## 現在の進捗（2026/12/30）
+## 現在の進捗（2026/12/31）
 
-### 進行中（2 ワークツリー並列）
+### Open PR（Ready、`#1641`・`#1766` 込み `252dc5eb5` ベース）
 
-1. **`emela/`（`perf/std-bytes-scan`）**: `Std.Bytes` の Hex / Base64 最適化（後ろから走査による `List.reverse` 廃止、`-1` センチネル、ループ外パディング処理に加え、`Rootstock.Repr` 内部プリミティブによるセル 0・1 回確保案も純 Emela 案と全ターゲット比較）。
-2. **`emela-2/`（`perf/lir-multi-value-return`、`#1609`）**: WASM / C 多値返し ABI（`Term::Return(Vec<Operand>)`・`Stmt::Let::dsts` の一級市民設計、in-place シグネチャ書き換え、`Const::String("")` ダミー参照、上限ノブ比較、`Option`・2 バリアント enum・タプル・レコード・`fails` 対応）。`#1641` マージ後にリベース統合予定。
+- **`#1777`（`emela-2/`、`perf/lir-multi-value-return`、Resolves `#1609`）**: LIR 複数結果基盤（`Function::results`・`Term::Return(Vec<Operand>)`・`Stmt::Let::dsts`）＋ `multi_return` パス（既定上限 2 語）。`#1641` 上で WASM 参照入りレコード 2.17x、`bytes_codec` 割り当て −17%（1.08x / 1.09x）、mostly-`None` 木探索 8,002 → 2、コードサイズ縮小（C −0.07% / WASM −0.14% / ベンチバイナリー −1.0%）。CI・CodeRabbit・独立 Gemini レビューすべて緑、`MERGEABLE` でレビュー待ち。
 
 ### 上流の直近状況
 
-- 統合最適化 PR `#1641`（既存 IR 最適化 PR 9 本の統合）が OPEN 中。これがマージされて `v0.30.0` リリース後、IR 構成の整理・見直し期間に入る予定。`#1641` マージ後にベンチマーク全体を再計測する。
+- 統合最適化 PR `#1641` および scheduler 最適化 `#1766`（`cell_fields`・`tail_suspend`・`EnumDef::is_mutable`）が `upstream/main` へマージ済み。
+- **v0.30.0 リリース直前**（2026/12/31、JS 向けリアクティブフレームワーク **Calyx** 同時公開予定）。`v0.30.0` リリース後、IR 構成の整理・見直し期間に入る予定。`#1641` マージ後のベンチマーク全体ベースラインはまだ未更新。
+- 次の設計潮流: UI（Calyx / antiwebui-emelx）絡みで、`Task` 起動コスト（`Task.race` の 3 fiber → 1 fiber 化や未使用 `suspend fn` によるファイバー生成問題）、`spec#194`（`newable-handler`: 動的に増やせる `State` や O(1) 可変コレクションの道）、RC ＋ 部分的循環参照 GC（静的解析での対象絞り込み）が活発に議論されている。
 
-### マージ済み PR（11 本）
+### マージ済み PR（12 本）
 
 | PR | 内容 | 主な効果 |
 | --- | --- | --- |
@@ -42,10 +43,11 @@
 | `#1615` | 決定可能な `escape` 本体内のガード節 `Never` 枝持ち上げ | ガード節連続・小検証関数 Node/WASM 1.13〜1.18x、サイズ縮小 |
 | `#1620` | JS `linear_arrays` の `let`・分岐・出口 `let` 拡張（`InPlace::Flag` 保護） | `#1447` 解決、40k 回 `Array.set` ループ O(n²) → O(n)（Node 10,400x / Bun 12,500x） |
 | `#1624` | LIR 共有解析 `owned_append` ＋ native / WASM の 2 項 `String.append`・3 項以上 `Concat` in-place 成長 | 200k 回 3 項補間: C 36.7 s → 11.2 ms（3,280x）、WASM 8.7 s → 20.8 ms（420x） |
+| `#1776` | `Std.Bytes` hex・Base64 変換の配列化 ＋ 非公開 `Bytes.from_array`（上限超過時 `panic`） | `#1641` 上で `bytes_codec` 3.3〜8.3x、native 割り当て −99.96%、ピークメモリー 1/2〜1/4、全ターゲットサイズ縮小 |
 
 ### 起票済み Open Issue
 
-- `#1609`: LIR 参照込み直積型・`Option` の非ボックス多値返し（Track 2 で実装中）
+- `#1609`: LIR 参照込み直積型・`Option` の非ボックス多値返し（`#1777` で実装・レビュー待ち）
 - `#1610`: コンストラクター末尾自己再帰の 1 パスループ化（TRMC）
 - `#1739`: JS ローカルに閉じたタプル・レコードの割り当て削減（JS 向け SRA）
 - `#1740`: JS 関数・ループ内で閉じた `Int64` の 32-bit 整数ペア化（`BigInt` 回避）
@@ -62,9 +64,9 @@
 - **AI が自然と踏みやすい崖**: ループ内での `acc.append([x])`（O(n²)、`Request.add_header` や `x/sql` に既出）、前置補間 `"#{x},#{acc}"`（O(n²)）、ループ内 `List.get(i)` / `List.length`、タプル再構築を伴う非末尾再帰（`span` 等、スタック消費）。
 - **`Array` より `List`（特に捕捉付きラムダの `List.fold`）が圧倒的**: `selfhost` で `List.*` 580 回（`List.fold` 149、`List.reverse` 122、`List.flatten` 87、`List.append` 81、`List.map` 74）。`Option` と `fail` / `escape` / `with` も現行 `x/` では極めて高密度（`None` 333 / `Some` 285 / `with` 237 / `fail` 193 / `escape` 116）。
 
-### 今後の優先候補（`#1641` マージ後を含む）
+### 今後の優先候補
 
-1. **多値返し ABI（`#1609`・進行中）＋ `#1641` の穴埋め**: `#1641` の WASM 過剰除外（`mixed_excluded`）・WASM レコード未対応・`reuse::by_value` 不整合の解消。
+1. **`Option.or` の最終融合後展開 ＋ `#1641` の残りの穴埋め**: Core が融合則の後に `Option.or` を展開すれば、`#1777` と組み合わせて `map_int` 10 万個・`map_str` 5 万個の `Some` セルがそのまま消える（手元確認済み）。あわせて `#1641` の WASM 過剰除外（`mixed_excluded`）や `reuse::by_value` 不整合も解消候補。
 2. **高階関数特化の拡張**: `#1641`（`spec_ho`）の 32 個固定上限の撤廃と `fails` / `suspend` ラムダ対応（クロージャー経由のボックス化を外し、多値返しの効果も増幅する）。
 3. **テキスト走査の軽量化と JS `decode_valid_utf8_range`**: 1 文字 ASCII 文字列の共有、`code_points().filter_map(from_code_point)` 融合、定数 `"…".chars()` 畳み込み、JS 一時 `subarray` 範囲デコード（128 B 11x / 1 KiB 9x）。
 4. **型付き `Json.encode` / `Json.decode` 直接生成**: 正常系だけ `Dynamic`・`Map` を迂回し、異常時のみ既存経路へフォールバック。
@@ -87,7 +89,7 @@
 
 ## 参考: 初期ベースライン（v0.29.x 初期、2026/12/26 計測）
 
-起動時間差引後の中央値（`noop 1`: native 3.8 ms / wasm 31.6 ms / node 118.2 ms / bun 59.5 ms）。`#1223`〜`#1624` および `#1641` を経て大きく変わっているため、`#1641` マージ後に再計測して更新する。
+起動時間差引後の中央値（`noop 1`: native 3.8 ms / wasm 31.6 ms / node 118.2 ms / bun 59.5 ms）。`#1223`〜`#1776` および `#1641`・`#1766` を経て大きく変わっているため、最新 `main` で再計測して更新する。
 
 | 種目 | native | wasm | node | bun | native 割り当て数 | 当時の主な V8 ホットスポット |
 | --- | ---: | ---: | ---: | ---: | ---: | --- |
