@@ -6,10 +6,18 @@
 
 - **「素直な書き方がそのまま最適解になる」土台を優先する**: マイクロベンチマークの倍率自体より、不自然な迂回（`Array.set` を避けて `List`、`Int64` を避けて `(Int, Int)` ペア、`String.append` を避けて逆順 `List` → `reverse` 等）を書かずに済む状態を作る。
 - **v0 だからこそ「中身の互換性を保てないレベル」の刷新に踏み込む**: v1 で ABI やランタイム表現が固まった後では触りにくい値表現・呼び出し規約レベルの改善を優先する。一方、まだ流動期のため `skills/emela-write/SKILL.md` や仕様（`[diag]`）絡みの新規 `emela lint` に個別最適化の事情を急いで書き足すことは避ける。
-- **大型 PR を待ちすぎず衝突上等で進める**: 上流の `#1641` のように大きい PR が開いている時期でも、価値の高い改善は 2 ワークツリー並列で先に進め、マージ後にリベースで吸収する（競合しうる PR 番号は PR 本文に明記する）。
+- **大型 PR を待ちすぎず衝突上等で進める**: 上流の `#1641` のように大きい PR が開いている時期でも、価値の高い改善は 2 ワークツリー並列で先に進め、マージ後にリベースで吸収する（競合しうる PR 番号は PR 本文に明記する）。なお直近マージ PR（bot 除く 72 本）の 22% が 1,000 行超、`perf` PR も中央値 766 行・最大 3.2 万行と大きめの PR が普通なので、サイズを恐れて不自然に細切れにせず責務のまとまりで切る。
+- **用途別に「本当に速度・メモリーで困る場所」を見極める**:
+  - **フロントエンド / UI（Calyx 等）**: 60〜120fps（8〜16 ms）のフレーム予算と初回ロード制約があり、純粋な実行速度・割り当て（GC 停止によるコマ落ち）・JS バンドルサイズに最もシビア。主なボトルネックは ① 大量リストの構築・部分更新・フィルタ/ソート、② 仮想ツリーの再構築・差分計算（`enum`・`List`・`String` 比較・イベントクロージャー大量生成）、③ 高頻度イベント（入力・スクロール・ドラッグ等）ごとの `with`/`handler`/`State`/`Task` 起動コストと一時割り当て、④ リアクティブ依存グラフ（Signal 伝播・`Map`/`Set`・`dyn handler`）、⑤ 初回ロードの JS バンドルサイズ・ツリーシェイク、⑥ インクリメンタル検索や入力処理での `String`（書記素）操作。
+  - **Web バックエンド / エッジ（Workers 等）**: 普通の CRUD は大半が I/O 待ちのため、純粋な CPU 速度より**メモリー使用量（OOM / Workers 128 MB 上限 / 小メモリコンテナの密度）**が先に効きやすい。特に ① アイドル時の常駐メモリー（ベースライン RSS と、高負荷ピーク後に解放されて戻るか）、② 多数同時接続・待機中の `Task` / ファイバー 1 本あたりの常駐メモリー、③ ペイロード変換や不変データ更新（中間 `List`・`Dynamic`・`Bytes.to_list`・非一意コピー）による一時ピーク RSS、④ 元バッファのピン留めやリークが重要。速度面では ⑤ 単一スレッドのイベントループを詰まらせる入口・出口処理、⑥ 高 RPS でのリクエストあたり固定コスト（`with`/`handler`/`Task` 起動）、⑦ 認証・ハッシュ・バイナリ処理、⑧ O(n²) 等のオーダー劣化の崖が効く。
+  - **CLI / 開発ツール（パーサー・フォーマッター・Linter 等）**: テキスト走査・AST・`Map`・文字列構築が体感待ち時間に直結する。
+  - **ゲーム / リアルタイムシミュレーション（60〜120fps）**: 平均速度以上にフレーム時間の上限（p99 / コマ落ち無し）が厳格。① キャッシュ局所性（ECS / SoA 連続配置・インライン化、`Float` が f64 のみによる帯域 2 倍）、② 毎フレームの一時データ割り当て・解放（フレームアリーナ不在による大量 RC `alloc`/`drop` や連鎖解放スパイク、JS の GC 停止）、③ 大量 `Array.get`/`set` での in-place 更新保証・境界チェック・`Option` 非ボックス化、④ `Vec3`/`AABB` 等の小値型の多値返し・非ボックス受け渡し、⑤ 描画・音声等の C/GPU 境界への連続バッファ受け渡し（現状 `Array` の `@external` 非対応 E5204）がネックになる。
+  - **その他の汎用用途**: ① **バッチ / ETL・ログ集計**（`Generator` 等による定数メモリーのストリーミング、`Map` 大規模集計）、② **常駐デーモン / LSP / デスクトップアプリ**（差分再計算・長時間稼働でのリークゼロ・古い解析 `Task` のキャンセル）、③ **WASM プラグイン / サンドボックス拡張**（`.wasm` サイズ・インスタンス化時間・線形メモリー最小化）、④ **競技プログラミング / アルゴリズム**（DP やグラフ探索での `Array` in-place 更新・末尾再帰・高速標準入力）、⑤ **スクリプト / 自動化**（`emela run` のコンパイル＋起動時間）、⑥ **プロトコル中継 / ブローカー**（`Bytes` 走査・`Queue`/`Semaphore` バックプレッシャー・同時接続メモリー）。
+- **公式ベンチマーク設計の軸（CI 時間・過適合回避 × AI による原因切り分け）**: 原因の特定自体はプロファイラーと生成コードを AI に読ませれば十分できるため、1 機能 1 問のマイクロベンチを量産して CI 時間や過適合リスクを増やすより、少数の自然な複合ミニアプリに重要要素を同居させる方針を優先する。
 
 ## 計測環境とベンチマーク資産
 
+- 公式継続ベンチマーク: `emela/benchmark/`（2026/12/27 `#1347` で追加。`main` push ごとに `.github/workflows/bench.yml` が `run.py --bmf bmf.json` を回して Bencher へ送信）。現時点は `empty` / `binary-trees` / `fannkuch-redux` / `n-body` の 4 問（C・JS・Emela 対照、全問約 1 分）のみで、実用処理や `effect` / `handler` / `Task` 系は未収録。
 - 実用クロス言語ベンチマーク: [realworld-bench/](realworld-bench/)（4 つの実用シナリオを Emela・Rust・Go・Kotlin・TS・Python・Gleam・MoonBit の 8 言語・18 ランタイムで比較。レポート: [reports/v0.30.0-realworld-crosslang.md](reports/v0.30.0-realworld-crosslang.md)）
 - ベンチマーク本体: [bench/src/main.emel](bench/src/main.emel)（15 種の同期・純粋計算系ワークロードを 1 バイナリーに収録。引数で種目と反復回数を受け取るため `ceval` で畳まれない）
 - バージョン比較ランナー: [bench/compare_versions.py](bench/compare_versions.py)（新旧 2 つの `emela` CLI で交互実行・起動時間差引・出力サイズ・`-DEMELA_ALLOC_STATS` を一括計測）
@@ -54,7 +62,8 @@
 - `#1739`: JS ローカルに閉じたタプル・レコードの割り当て削減（JS 向け SRA）
 - `#1740`: JS 関数・ループ内で閉じた `Int64` の 32-bit 整数ペア化（`BigInt` 回避）
 - `#1741`: JS `Option[T]`・フィールドなし enum の非ボックス表現
-- `#1446`・`#1448`、`spec#101`
+- `#1807`: ドキュメント全般（`docs/`・`README.md` 等）の作業メモ混入・事実矛盾・古い記述の棚卸し報告
+- `#1446`・`#1448`、`spec#101`、`spec#198`（文字列・数値変換 API 整理）、`spec#199`（ビルドキャッシュ・分割コンパイルと `[target.native.cc]` 仕様整理）
 
 ## 実コード観察から見えたイディオムのギャップと優先順位
 
@@ -65,20 +74,47 @@
 - **過去の性能への思い込みによる不自然な迂回**: `x/jwt` は JS の `Array.set` コピー回避で多倍長整数を `List` で持ち、`x/hash` は JS の `BigInt` 回避で `Int64` を `(Int, Int)` ペアに割って約 60% の時間をペア生成に費やしている。文字列構築も O(n²) 警戒で逆順 `List` 積み → `List.reverse` → `concat` が主流だった。
 - **AI が自然と踏みやすい崖**: ループ内での `acc.append([x])`（O(n²)、`Request.add_header` や `x/sql` に既出）、前置補間 `"#{x},#{acc}"`（O(n²)）、ループ内 `List.get(i)` / `List.length`、タプル再構築を伴う非末尾再帰（`span` 等、スタック消費）。
 - **`Array` より `List`（特に捕捉付きラムダの `List.fold`）が圧倒的**: `selfhost` で `List.*` 580 回（`List.fold` 149、`List.reverse` 122、`List.flatten` 87、`List.append` 81、`List.map` 74）。`Option` と `fail` / `escape` / `with` も現行 `x/` では極めて高密度（`None` 333 / `Some` 285 / `with` 237 / `fail` 193 / `escape` 116）。
+- **アルゴリズム記述で「本来素直に書きたい形」（生存者バイアスを外した目標）**: 状態変数が多い複雑なアルゴリズム（DP・Dijkstra・Union-Find・パーサーカーソル等）は `loop` での多引数バケツリレーより **局所 `scoped with` + `State`** の方が見通しがよく、単純な反復＋早期終了は **`for` + `Seq`（`break` 付き）** が素直。現状の都合でこれらを避けさせるのではなく、「ローカルに閉じた `State`（特に `State[Array[T]]` の `update`）を in-place ローカル変数へ落とす」「純粋な `for` / `Seq` をファイバー生成なしの通常ループへ融合する」ことを最適化の目標に据える。
 
-### 今後の優先候補
+### 今後の優先候補（v0.30.0 直後・新 IR 設計中を踏まえた整理）
 
-1. **`Option.or` の最終融合後展開 ＋ `#1641` の残りの穴埋め**: Core が融合則の後に `Option.or` を展開すれば、`#1777` と組み合わせて `map_int` 10 万個・`map_str` 5 万個の `Some` セルがそのまま消える（手元確認済み）。あわせて `#1641` の WASM 過剰除外（`mixed_excluded`）や `reuse::by_value` 不整合も解消候補。
-2. **高階関数特化の拡張**: `#1641`（`spec_ho`）の 32 個固定上限の撤廃と `fails` / `suspend` ラムダ対応（クロージャー経由のボックス化を外し、多値返しの効果も増幅する）。
-3. **テキスト走査の軽量化と JS `decode_valid_utf8_range`**: 1 文字 ASCII 文字列の共有、`code_points().filter_map(from_code_point)` 融合、定数 `"…".chars()` 畳み込み、JS 一時 `subarray` 範囲デコード（128 B 11x / 1 KiB 9x）。
-4. **型付き `Json.encode` / `Json.decode` 直接生成**: 正常系だけ `Dynamic`・`Map` を迂回し、異常時のみ既存経路へフォールバック。
-5. **実アプリ型マクロベンチマーク整備**: `x/toml` / `x/yaml` パース、DB 行の `Decode`、`fails` 付き `(Core, State)` 引き回しを測れる基盤を用意する。
+**いま注力すべき領域（新 IR と衝突せず、v0 期にやる価値が高い）**:
+1. **公式 `emela/benchmark/problems/` の拡充（実用＋`effect` / `handler` / `Task`）**: 既存 4 問は数値計算・再帰木のみで、Emela 最大の売りである `effect` / `with` / `dyn handler` / `Tasks` / `Queue` や実用データ処理が Bencher に一切映っていない。新 IR・Calyx・JS 最適化の共通の物差しを先に置く。
+2. **JS ターゲットの値表現・実行モデル刷新（`emela-codegen-js`、新 IR 非干渉・Calyx 主戦場）**:
+   - `realworld-bench` の Node / Bun プロファイル（2026/12/31 計測）で一次事実を確認済み：
+     - `json_pipeline`: Node GC 37.5% / Bun は `Std_Map`（27.6%）＋ `Std.Dynamic.Number.to_int` の `BigInt`（約 20%、Node でも約 10%。32-bit `Int` 変換なのに `Int64` 経由）が主因。
+     - `log_analyzer`: `$strsplit` 37.4%・GC 19.2%・`$iparse` 7.9%・`$trimRe` 7.7%。
+     - `ast_eval`: `$bytesSlice`＋`$bytesDecodeValidUtf8` 27.4%（一時 `subarray` でコピー・ピン留め回避可）・`$bytesGet` 7.0%・`$eq` 5.9%。
+     - `frame_codec`: `$bytesGetOr` 19.9%・`$bytesToList` 18.8%（native 割り当ての約 86% も `Bytes.to_list`）。
+   - `#1739`（JS ローカル SRA）は既に Core IR の `project` + `loop::split_vars` が大半を解消済み（4 シナリオの `main.mjs` で `= [` は 7 箇所のみ。残るのは関数戻り値タプル `return [` 32 箇所、`Some` 42 箇所）。
+   - `#1741`（JS `Option[T]` 非ボックス表現）は、`None` を `undefined` にすると `Option[()]` と衝突するが、既存 `$None` オブジェクト参照を sentinel にすれば `Option[()]` と衝突せず除外対象を `Option[Option[T]]` と型変数に絞れる。
+   - **JS 起動ハーネス・ランタイムの到達ベース削減**: `main` が `suspend` / `fail` / `Args` 等を使わない単純プログラムでも、`Generator` スケジューラー・`uncaughtException` / `beforeExit`・`$Fail`・`emela.args` 等が一括出力される（最小 `print_line` が minify 後でも約 3.9 KB）。到達する機能だけ出すことで出力サイズ・起動時間・Workers バンドルサイズを削れる。
+   - **仕様の厳密さ vs ターゲット素の API への落としやすさ（要考察・広めの問い）**: たとえば最小の `Console.print_line` が JS の `console.log` ではなく `EPIPE` 検出・同期書き込みラッパーになるように、ターゲット横断の厳密な仕様やエッジケース保証を各ターゲットのランタイムで吸収すると、生成コードのサイズ・読みやすさ・性能に継続的なコストがかかる。個別の `Std.Console` に閉じず、ランタイム・標準ライブラリ全体として「どの厳密さを仕様で保証し、どこを素のホスト API や設計側で折り合いをつけるか」を広い視野で見直す余地がある。
+3. **`effect` / `handler` / `Task` の実行コスト削減**: JS の `with` 毎の `{ __proto__: ev }` 割り当て・ジェネレーター駆動、Calyx で問題化している `Task.race` の 3 fiber 生成や未使用 `suspend fn` によるファイバー化を、ベンチマーク実測とセットで解消する。
+4. **小粒・即効の副菜枠（本丸と混同せず隙間で出荷）**: Core IR `Bytes.to_list` 融合（`Builtin::BytesToList` は登録済み、`bytes_fold` / `bytes_map_array` / `bytes_map`）、`Std.Dynamic.Number.to_int` の `Int` 化。
+
+**新 IR 着地後に回すもの**:
+- **`Option.or` の最終融合後展開 ＋ `#1641` の残りの穴埋め**（`#1777` と組み合わせて `map_int` / `map_str` の `Some` 削減）。
+- **高階関数特化（`spec_ho`）の 32 個上限撤廃・`fails` / `suspend` ラムダ対応**。
+- **型付き `Json.encode` / `Json.decode` 直接生成**（正常系だけ `Dynamic`・`Map` を迂回）。
 - 逆に期待ほど実アプリに効きにくいもの: 数値系以外のさらなる `Array` 境界チェック/SIMD、スカラー限定アンボックス、`String` マッチの switch 化（C は長さ先頭比較で既に軽い）、native/WASM での単なる `List.reverse` 削減（TRMC の主価値はスタック安全性・JS・可読性）。
 
 ## 設計調査の結論メモ
 
 - **`#1609`（多値返し ABI）vs `#1641`**: `#1641` は RC 後のバックエンドで型単位レイアウトを決めるため、`Option[T]`・クロージャー併用型（`List.fold` の `(Ctx, Code)` 等）・WASM レコード・`reuse::by_value` との不整合が構造的に残る。RC 前の LIR で N 結果を一級市民にする設計は、`#1641` の穴を埋めるだけでなく v0.30 後の IR 再設計の基準にもなる。
 - **`Bytes` ゼロコピー・スライス化（`spec#161`）**: C / WASM では `Bytes` と `String` が同じ `EM_KIND_STRING` のため、`Bytes` だけビュー化すると `decode_valid_utf8`（現在 `dup` のみ）がコピーに退行して逆効果になる。また 1 MiB バッファの小さなスライスが元バッファをピン留めする問題（Java 7u6 が廃止した理由と同じ）もある。C / WASM のビューは IR 再設計で `String` と一体検討すべき。JS では一時 `subarray` による `decode_valid_utf8_range` がピン留め無し・spec 依存無しで 9〜11 倍と即効性が高い。
+- **手続き間唯一所有（Core IR 共通化 vs LIR）— 保留メモ**: Core IR 側で手続き間の静的唯一所有（`Fresh` / `Unique` / `Shared` 要約＋不動点）を持てば、JS でも `linear_arrays` を超えて関数跨ぎの `Array.set`・レコード・`List`・`Map` の in-place 更新をゼロオーバーヘッドで解禁できる（同一型・同一コンストラクター再利用に限定し、Old Space ライトバリア退行は実測確認）。ただし LIR 側にも未実装設計メモ（`docs/ir-optimization-unique-design.md`、OQ8 で JS を別トラック扱い）があるため、二重実装を避けるために着手前に新 IR 側とすり合わせる（`#1807` と優先タスクが片づくまで保留）。
+
+## 他言語（新興・AI 向け言語）から得た参考知見（一次確認済み）
+
+`iyi`（`iyilang/iyi`）・`anomalyco/blood`（`blood-lang.org`）・`Lisette`（`ivov/lisette`）・`Dewdrop`（`dewdrop.sh`）・`jkindrix/blood`・`Nax`（旧 Nature）の一次資料を確認し、Emela に活かせそうな要素と反面教師を整理したメモ。
+
+- **決定論的アロケーション上限テスト（`anomalyco/blood` `@budget(max_heap_allocs: 0)`）**: 実行時間ベンチマークの CI 揺れと無縁に、Perceus RC の in-place 再利用崩れや意図しないヒープ確保をテスト失敗（トラップ）として即検知できる。Emela 既存の `EMELA_LEAK_CHECK` / `-DEMELA_ALLOC_STATS` の延長で特に相性がよい。
+- **エフェクト駆動のカオステスト（`iyi test --chaos=SEED`）とモデル検査・ミューテーション検査（`anomalyco/blood` `pkg/verify` / `verify.breaks`）**: Emela の協調的 `Std.Task` はスケジューラー差し替えでシード付き実行順揺らしを入れやすく、不変データ中心のため有限状態 BFS や空虚テスト検知とも相性がよい。
+- **分割コンパイル・純粋テストキャッシュ（`iyi` `.iyimod` インターフェース分離・`test --affected`、`anomalyco/blood` 定義単位ストア）**: Emela は `uses` からホスト副作用なしの純粋テストを静的に 100% 判定でき、公開境界の型・`fails`・`uses` ハッシュによる early cutoff は `spec#199` やセルフホスト後のテスト高速化に直結する。`Lisette` のプロジェクト横断・パッケージ単位遅延デコード stdlib キャッシュも参考になる。
+- **AI 向け診断・高密度コンテキスト・リポジトリ衛生（`iyi` `check -f json` の `suggested_edit` / `mod context --json`、`jkindrix/blood` `KNOWN_LIMITATIONS.md` / `GAP-*` / `./tools/health.sh`）**: Emela 既存の `emela compiler` JSON への `suggested_edit` 追加、`emela doc` の公開シグネチャ＋エフェクト行だけの高密度出力、および `#1807` 再発防止のドキュメント乖離自動検知として低コストに取り入れられる。
+- **中長期・検証系（`Dewdrop` `proof_opt_bridge`、`Lisette` `bindgen`）**: 検証済み事実（区間・配列長等）をオプティマイザへ橋渡しして境界チェック等を削る設計や、FFI 境界の自動生成＋補足オーバーライドは中長期の参考になる。
+- **反面教師**: `jkindrix/blood` の `setjmp`/`longjmp` エフェクト実装（8 バイト超の値が `resume` を跨げずジェネレーターも詰む → Emela の状態機械/CPS 路線を維持）、`Nax` の `.n`（GC）/ `.x`（手動 `deinit`）二重モード（エコシステム分断 → Perceus 単一モデルを維持）。
 
 ## 棄却・見送りした仮説と教訓
 
