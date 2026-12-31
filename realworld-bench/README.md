@@ -17,3 +17,14 @@ python3 realworld-bench/run_all.py --rounds 5 --target-ms 350
 - Kotlin 用の `gson` JAR が存在しない場合は SHA-256 検証付きで `realworld-bench/kotlin/libs/` へ自動取得します。
 - 特定の言語やシナリオだけ実行する場合は `--only emela,go,rust,json_pipeline` を使えます。
 - 出力一致のみ確認する場合は `--parity-only` を付けます。
+
+### Emela のバージョン間比較
+
+同じ 4 シナリオで新旧 2 つの `emela` バイナリーを交互計測する場合は、[compare_emela.py](compare_emela.py) を使います。
+
+```bash
+python3 realworld-bench/compare_emela.py \
+  --old /path/to/emela-v0.29.3/target/release/emela \
+  --new /path/to/emela-v0.30.0/target/release/emela \
+  --old-label v0.29.3 --new-label v0.30.0 --rounds 5 --target-ms 350
+```

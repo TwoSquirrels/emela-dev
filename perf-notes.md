@@ -27,7 +27,7 @@
 ### 上流の直近状況
 
 - 統合最適化 PR `#1641` および scheduler 最適化 `#1766`（`cell_fields`・`tail_suspend`・`EnumDef::is_mutable`）が `upstream/main` へマージ済み。
-- **v0.30.0 リリース直前**（2026/12/31、JS 向けリアクティブフレームワーク **Calyx** 同時公開予定）。`v0.30.0` リリース後、IR 構成の整理・見直し期間に入る予定。`v0.29.3` → `main`（`2c0b94271`）の全体比較ベースラインは [reports/v0.30.0-runtime-perf.md](reports/v0.30.0-runtime-perf.md) に記録済み。
+- **v0.30.0（Alice）リリース済み**（2026/12/31、`3c45233eb`）。`v0.29.3` → `v0.30.0` の全体比較（15 種目＋実用 4 シナリオ）は [reports/v0.30.0-runtime-perf.md](reports/v0.30.0-runtime-perf.md) に、実用 4 シナリオの 8 言語比較は [reports/v0.30.0-realworld-crosslang.md](reports/v0.30.0-realworld-crosslang.md) に記録済み。`v0.30.0` 後、IR 構成の整理・見直し期間に入る予定。
 - 次の設計潮流: UI（Calyx / antiwebui-emelx）絡みで、`Task` 起動コスト（`Task.race` の 3 fiber → 1 fiber 化や未使用 `suspend fn` によるファイバー生成問題）、`spec#194`（`newable-handler`: 動的に増やせる `State` や O(1) 可変コレクションの道）、RC ＋ 部分的循環参照 GC（静的解析での対象絞り込み）が活発に議論されている。
 
 ### マージ済み PR（12 本）
@@ -96,4 +96,5 @@
 - **汎用 11 ワークロード幾何平均**: native **2.32x**、WASM **2.33x**、Node.js **1.52x**、Bun **1.63x**（出力サイズ: native −6.4% / WASM −10.4% / JS −11.9%）。
 - **特に大きい改善**: `json_roundtrip`（native 15.32x、割り当て −94.3%）、`bytes_codec`（native 15.32x、割り当て −99.97%）、`list_ops`（native 3.16x / WASM 3.39x、割り当て −80.4%）、`array_chain_fold`（Node 4.58x / Bun 3.28x、割り当て −99.7%）。
 - **重点 4 パターン**: `string_concat_loop`（native 522.72x / WASM 52.15x）、`array_set_loop`（Bun 23.04x / Node 5.56x）、`map_union`（native 41.18x / WASM 16.93x）、`record_array_update`（native 12.89x / Bun 15.86x、割り当て −99.995%）。
+- **実用 4 シナリオ `v0.29.3` → `v0.30.0`（[reports/v0.30.0-runtime-perf.md](reports/v0.30.0-runtime-perf.md)）**: 定常処理時間の幾何平均で native **4.65x**・WASM **3.28x**・Node.js **2.52x**・Bun **2.93x**（`json_pipeline` native 17.60x / 割り当て −95.9%、`frame_codec` native 4.94x / 割り当て −85.7%、`log_analyzer` 2.60x、`ast_eval` 2.08x）。
 - **8 言語実用比較（[reports/v0.30.0-realworld-crosslang.md](reports/v0.30.0-realworld-crosslang.md)）**: Emela native は `json_pipeline` 8.28 ms・`log_analyzer` 14.67 ms・`ast_eval` 15.47 ms で Go / Rust / MoonBit native の 1.0〜1.6 倍帯・Kotlin 以上（バイナリー 350.5 KiB 最小）。一方、`frame_codec`（29.77 ms、Go/Rust 比 6.0〜7.2 倍）は `Std.Bytes` に `fold` がなく `Bytes.to_list |> List.fold` になったコスト、JS ターゲット（TS 比 Node 1.4〜8.6 倍 / Bun 1.5〜21.3 倍）は `#1739`・`#1741` の伸びしろが明確に表れた。
