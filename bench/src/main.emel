@@ -432,6 +432,89 @@ fn bench_records_escape(n: Int) -> Int {
   run_records_escape(p0, n, 0)
 }
 
+# ---- 12. Array.set loop across let & branch (in-place array update) ----
+
+fn run_array_set_loop(a: Array[Int], i: Int, n: Int) -> Int {
+  if i >= n {
+    a.fold(0, |acc, x| acc + x)
+  } else {
+    idx = i % a.size()
+    cur = a.get(idx).or(0)
+    next = if i % 2 == 0 {
+      a.set(idx, cur + 1)
+    } else {
+      a.set(idx, cur + 2)
+    }
+    run_array_set_loop(next, i + 1, n)
+  }
+}
+
+fn bench_array_set_loop(n: Int) -> Int {
+  a0 = Array.repeat(0, 2048)
+  run_array_set_loop(a0, 0, n)
+}
+
+# ---- 13. String interpolation accumulation loop (in-place string growth) ----
+
+fn run_string_concat_loop(acc: String, i: Int, n: Int) -> Int {
+  if i >= n {
+    acc.byte_size()
+  } else {
+    run_string_concat_loop("#{acc},#{i}", i + 1, n)
+  }
+}
+
+fn bench_string_concat_loop(n: Int) -> Int {
+  run_string_concat_loop("0", 1, n)
+}
+
+# ---- 14. Std.Map.union (disjoint & overlapping WBT merge) ----
+
+fn build_range_map(lo: Int, hi: Int, acc: Map[Int, Int]) -> Map[Int, Int] {
+  if lo >= hi {
+    acc
+  } else {
+    build_range_map(lo + 1, hi, acc.insert(lo, lo * 3 + 1))
+  }
+}
+
+fn run_map_union(a: Map[Int, Int], b: Map[Int, Int], c: Map[Int, Int], n: Int, acc: Int) -> Int {
+  if n <= 0 {
+    acc
+  } else {
+    u1 = Map.union(a, b)
+    u2 = Map.union(a, c)
+    run_map_union(a, b, c, n - 1, acc + u1.size() + u2.size())
+  }
+}
+
+fn bench_map_union(n: Int) -> Int {
+  a = build_range_map(0, 512, Map.empty())
+  b = build_range_map(512, 1024, Map.empty())
+  c = build_range_map(256, 768, Map.empty())
+  run_map_union(a, b, c, n, 0)
+}
+
+# ---- 15. Record holding an Array updated in a loop (field_reads / split_vars) ----
+
+type GridState(cells: Array[Int], count: Int)
+
+fn run_record_array_update(s: GridState, i: Int, n: Int) -> Int {
+  if i >= n {
+    s.cells.fold(0, |acc, x| acc + x) + s.count
+  } else {
+    idx = i % s.cells.size()
+    v = s.cells.get(idx).or(0) + 1
+    next = GridState(cells: s.cells.set(idx, v), count: s.count + 1)
+    run_record_array_update(next, i + 1, n)
+  }
+}
+
+fn bench_record_array_update(n: Int) -> Int {
+  s0 = GridState(cells: Array.repeat(0, 1024), count: 0)
+  run_record_array_update(s0, 0, n)
+}
+
 # ---- Dispatcher ----
 
 fn main() {
@@ -446,18 +529,22 @@ fn main() {
       None -> 0
     }
     result = name match {
-      "vm_match"         -> bench_vm_match(if n_arg > 0 { n_arg } else { 4000 })
-      "array_chain_fold" -> bench_array_chain_fold(if n_arg > 0 { n_arg } else { 400 })
-      "array_sort_int"   -> bench_array_sort_int(if n_arg > 0 { n_arg } else { 40 })
-      "array_sort_str"   -> bench_array_sort_str(if n_arg > 0 { n_arg } else { 20 })
-      "list_ops"         -> bench_list_ops(if n_arg > 0 { n_arg } else { 40 })
-      "map_int"          -> bench_map_int(if n_arg > 0 { n_arg } else { 80000 })
-      "map_str"          -> bench_map_str(if n_arg > 0 { n_arg } else { 40000 })
-      "json_roundtrip"   -> bench_json_roundtrip(if n_arg > 0 { n_arg } else { 30 })
-      "bytes_codec"      -> bench_bytes_codec(if n_arg > 0 { n_arg } else { 80 })
-      "string_ops"       -> bench_string_ops(if n_arg > 0 { n_arg } else { 8000 })
-      "records_escape"   -> bench_records_escape(if n_arg > 0 { n_arg } else { 500000 })
-      _                  -> -1
+      "vm_match"            -> bench_vm_match(if n_arg > 0 { n_arg } else { 4000 })
+      "array_chain_fold"    -> bench_array_chain_fold(if n_arg > 0 { n_arg } else { 400 })
+      "array_sort_int"      -> bench_array_sort_int(if n_arg > 0 { n_arg } else { 40 })
+      "array_sort_str"      -> bench_array_sort_str(if n_arg > 0 { n_arg } else { 20 })
+      "list_ops"            -> bench_list_ops(if n_arg > 0 { n_arg } else { 40 })
+      "map_int"             -> bench_map_int(if n_arg > 0 { n_arg } else { 80000 })
+      "map_str"             -> bench_map_str(if n_arg > 0 { n_arg } else { 40000 })
+      "json_roundtrip"      -> bench_json_roundtrip(if n_arg > 0 { n_arg } else { 30 })
+      "bytes_codec"         -> bench_bytes_codec(if n_arg > 0 { n_arg } else { 80 })
+      "string_ops"          -> bench_string_ops(if n_arg > 0 { n_arg } else { 8000 })
+      "records_escape"      -> bench_records_escape(if n_arg > 0 { n_arg } else { 500000 })
+      "array_set_loop"      -> bench_array_set_loop(if n_arg > 0 { n_arg } else { 8000 })
+      "string_concat_loop"  -> bench_string_concat_loop(if n_arg > 0 { n_arg } else { 10000 })
+      "map_union"           -> bench_map_union(if n_arg > 0 { n_arg } else { 100 })
+      "record_array_update" -> bench_record_array_update(if n_arg > 0 { n_arg } else { 4000 })
+      _                     -> -1
     }
     stdout.print_line("#{name}: #{result}")
   }

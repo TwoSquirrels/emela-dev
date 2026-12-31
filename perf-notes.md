@@ -10,7 +10,8 @@
 
 ## 計測環境とベンチマーク資産
 
-- ベンチマーク本体: [bench/src/main.emel](bench/src/main.emel)（11 種の同期・純粋計算系ワークロードを 1 バイナリーに収録。引数で種目と反復回数を受け取るため `ceval` で畳まれない）
+- ベンチマーク本体: [bench/src/main.emel](bench/src/main.emel)（15 種の同期・純粋計算系ワークロードを 1 バイナリーに収録。引数で種目と反復回数を受け取るため `ceval` で畳まれない）
+- バージョン比較ランナー: [bench/compare_versions.py](bench/compare_versions.py)（新旧 2 つの `emela` CLI で交互実行・起動時間差引・出力サイズ・`-DEMELA_ALLOC_STATS` を一括計測）
 - 起動時間差引ランナー: [bench/profile_all.py](bench/profile_all.py)（`time.monotonic_ns()` を使用。WSL2 は Wall Clock が約 30 秒おきに数秒前後するため常に Monotonic Clock で計測する）
 - 深掘りプロファイラー: [bench/deep_profile.py](bench/deep_profile.py)（native の `-DEMELA_ALLOC_STATS` ヒープ割り当て統計と Node.js の `--cpu-prof` ホットスポット集計）
 - ツール環境: `node` v26.15.1、`bun` 1.5.0・`hyperfine` 2.0.0・`wasmtime` 52.0.1（[mise.toml](mise.toml)）、`rustc` / `cargo` 1.98.0、`gcc` 14.2.0、`clang` 18.1.3、Intel Core 7 240H（WSL2）
@@ -25,7 +26,7 @@
 ### 上流の直近状況
 
 - 統合最適化 PR `#1641` および scheduler 最適化 `#1766`（`cell_fields`・`tail_suspend`・`EnumDef::is_mutable`）が `upstream/main` へマージ済み。
-- **v0.30.0 リリース直前**（2026/12/31、JS 向けリアクティブフレームワーク **Calyx** 同時公開予定）。`v0.30.0` リリース後、IR 構成の整理・見直し期間に入る予定。`#1641` マージ後のベンチマーク全体ベースラインはまだ未更新。
+- **v0.30.0 リリース直前**（2026/12/31、JS 向けリアクティブフレームワーク **Calyx** 同時公開予定）。`v0.30.0` リリース後、IR 構成の整理・見直し期間に入る予定。`v0.29.3` → `main`（`2c0b94271`）の全体比較ベースラインは [reports/v0.30.0-runtime-perf.md](reports/v0.30.0-runtime-perf.md) に記録済み。
 - 次の設計潮流: UI（Calyx / antiwebui-emelx）絡みで、`Task` 起動コスト（`Task.race` の 3 fiber → 1 fiber 化や未使用 `suspend fn` によるファイバー生成問題）、`spec#194`（`newable-handler`: 動的に増やせる `State` や O(1) 可変コレクションの道）、RC ＋ 部分的循環参照 GC（静的解析での対象絞り込み）が活発に議論されている。
 
 ### マージ済み PR（12 本）
@@ -87,20 +88,10 @@
 - **LIR `opt::sink`（ガード非参照束縛の分岐内押し出し、[fork PR #2](https://github.com/TwoSquirrels/emela/pull/2)）**: `map_int` 1.19〜1.31x だが、本質は `insert_rc` の即時 `dup` と読み取り専用ループの非ボローに対する対症療法のため見送り。
 - **LIR 読み取り専用ループ変数のボロー化（[fork PR #1](https://github.com/TwoSquirrels/emela/pull/1)）**: 無条件ボロー化すると唯一所有リストの LIFO セル再利用（`em_bins[2]`）と子要素の `rc == 1` が失われて `list_ops` が 0.79〜0.83x に退行するという重要な知見を得た。収益条件付きで 1.04〜1.10x 止まりのため見送り。
 
-## 参考: 初期ベースライン（v0.29.x 初期、2026/12/26 計測）
+## 最新ベースライン（`v0.29.3` → `main` `2c0b94271`、2026/12/31 計測）
 
-起動時間差引後の中央値（`noop 1`: native 3.8 ms / wasm 31.6 ms / node 118.2 ms / bun 59.5 ms）。`#1223`〜`#1776` および `#1641`・`#1766` を経て大きく変わっているため、最新 `main` で再計測して更新する。
+詳細は再現手順付きの [reports/v0.30.0-runtime-perf.md](reports/v0.30.0-runtime-perf.md) を参照。
 
-| 種目 | native | wasm | node | bun | native 割り当て数 | 当時の主な V8 ホットスポット |
-| --- | ---: | ---: | ---: | ---: | ---: | --- |
-| `vm_match` | 89.1 ms | 133.7 ms | 325.2 ms | 249.2 ms | 141 | `run_vm_pass` 50.2%、GC 25.8% |
-| `array_chain_fold` | 39.8 ms | 48.6 ms | 234.7 ms | 91.1 ms | 4,013 | GC 15.3%、クロージャー 15.3%、`$arrayMapRange` 14.7% |
-| `array_sort_int` | 93.2 ms | 165.4 ms | 306.4 ms | 196.7 ms | 4,171 | `merge_runs` 29.5%、`Int__Ord_compare$ev` 12.4%、`$arrayPut` 11.0% |
-| `array_sort_str` | 73.6 ms | 114.6 ms | 506.4 ms | 225.4 ms | 10,091 | `$scmp` 42.1%、`sort_runs` 19.2%、`String__Ord_compare$ev` 11.3% |
-| `list_ops` | 117.6 ms | 199.4 ms | 327.4 ms | 373.3 ms | 3,527,578 | GC 30.0%、`merge_onto` 15.0%、`$list` 10.8% |
-| `map_int` | 153.6 ms | 347.1 ms | 408.7 ms | 340.9 ms | 1,443,463 | `Map_balance` 29.6%、`Map_update` 23.2%、GC 20.0% |
-| `map_str` | 103.5 ms | 210.2 ms | 1,624.2 ms | 621.6 ms | 616,211 | `$scmp` 43.3%、`Map_update` 19.8% |
-| `json_roundtrip` | 148.5 ms | 131.2 ms | 366.3 ms | 497.2 ms | 2,109,173 | GC 20.4%、`$list` 6.7%、`$strcodepoints` 5.4% |
-| `bytes_codec` | 209.4 ms | 229.2 ms | 484.2 ms | 514.9 ms | 4,750,643 | GC 19.5%、`$list` 12.1%、`$bytesToList` 8.2% |
-| `string_ops` | 41.8 ms | 92.2 ms | 459.1 ms | 229.0 ms | 750,010 | GC 17.3%、`$strAsciiLower` 12.7%、`$strbytes` 9.7% |
-| `records_escape` | 24.2 ms | 51.3 ms | 357.5 ms | 171.1 ms | 1,963 | GC 39.9%、`step_particle` 19.6%、`run_records_escape` 18.4% |
+- **汎用 11 ワークロード幾何平均**: native **2.32x**、WASM **2.33x**、Node.js **1.52x**、Bun **1.63x**（出力サイズ: native −6.4% / WASM −10.4% / JS −11.9%）。
+- **特に大きい改善**: `json_roundtrip`（native 15.32x、割り当て −94.3%）、`bytes_codec`（native 15.32x、割り当て −99.97%）、`list_ops`（native 3.16x / WASM 3.39x、割り当て −80.4%）、`array_chain_fold`（Node 4.58x / Bun 3.28x、割り当て −99.7%）。
+- **重点 4 パターン**: `string_concat_loop`（native 522.72x / WASM 52.15x）、`array_set_loop`（Bun 23.04x / Node 5.56x）、`map_union`（native 41.18x / WASM 16.93x）、`record_array_update`（native 12.89x / Bun 15.86x、割り当て −99.995%）。
