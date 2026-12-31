@@ -1,0 +1,30 @@
+# The 30-bit checksum that every implementation of the benchmark shares.
+
+import Std.Bytes.{Bytes}
+
+const LOW_25_BITS: Int = 0x01FFFFFF
+const LOW_30_BITS: Int = 0x3FFFFFFF
+
+## The checksum `h` continued with the byte `b`.
+pub fn mix(h: Int, b: Int) -> Int {
+  (h.bit_and(LOW_25_BITS) * 31 + b).bit_and(LOW_30_BITS)
+}
+
+## The sum of `a` and `b`, kept to 30 bits.
+pub fn add(a: Int, b: Int) -> Int {
+  (a + b).bit_and(LOW_30_BITS)
+}
+
+pub fn of_bytes(b: Bytes) -> Int {
+  b.to_list().fold(from: 0, f: mix)
+}
+
+pub fn of_string(s: String) -> Int {
+  Bytes.encode_utf8(s) |> of_bytes
+}
+
+@test
+fn checksum_of_text() {
+  assert of_string("") == 0
+  assert of_string("ab") == 97 * 31 + 98
+}

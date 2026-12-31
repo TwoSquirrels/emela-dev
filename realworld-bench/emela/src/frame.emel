@@ -1,0 +1,83 @@
+# The binary frame: magic, flags, id, payload length, payload, checksum. Integers are big-endian.
+
+import Checksum
+import Std.Bytes.{Bytes}
+
+const HEADER_SIZE: Int = 7
+const CHECKSUM_SIZE: Int = 4
+
+## `id` is kept to 16 bits and `flags` to 8 bits.
+pub type Frame(id: Int, flags: Int, payload: Bytes) derive Eq, Show
+
+pub error CorruptFrame(reason: String) derive Eq, Show
+
+pub fn encode(frame: Frame) -> Bytes {
+  header = octets([0x45, 0x4D, frame.flags])
+  body = Bytes.concat([header, uint16(frame.id), uint16(frame.payload.size()), frame.payload])
+  body.append(uint32(Checksum.of_bytes(body)))
+}
+
+## The last 4 bytes of an encoded frame.
+pub fn checksum_bytes(encoded: Bytes) -> Bytes {
+  encoded.slice(encoded.size() - CHECKSUM_SIZE, encoded.size())
+}
+
+pub fn decode(encoded: Bytes) -> Frame fails CorruptFrame {
+  if byte_at(encoded, 0) != 0x45 || byte_at(encoded, 1) != 0x4D {
+    fail CorruptFrame(reason: "magic")
+  }
+  body_size = HEADER_SIZE + read_uint16(encoded, 5)
+  if encoded.size() != body_size + CHECKSUM_SIZE {
+    fail CorruptFrame(reason: "length")
+  }
+  body = encoded.slice(0, body_size)
+  if checksum_bytes(encoded) != uint32(Checksum.of_bytes(body)) {
+    fail CorruptFrame(reason: "checksum")
+  }
+  Frame(
+    id: read_uint16(encoded, 3),
+    flags: byte_at(encoded, 2),
+    payload: body.slice(HEADER_SIZE, body_size),
+  )
+}
+
+fn uint16(n: Int) -> Bytes {
+  octets([n.shift_right(8), n])
+}
+
+fn uint32(n: Int) -> Bytes {
+  octets([n.shift_right(24), n.shift_right(16), n.shift_right(8), n])
+}
+
+# The low 8 bits of each of `ns`.
+fn octets(ns: List[Int]) -> Bytes {
+  Bytes.from_list(ns.map(|n| n.bit_and(0xFF))).or(Bytes.empty())
+}
+
+fn read_uint16(b: Bytes, i: Int) -> Int fails CorruptFrame {
+  byte_at(b, i) * 256 + byte_at(b, i + 1)
+}
+
+fn byte_at(b: Bytes, i: Int) -> Int fails CorruptFrame {
+  b.get(i).or_fail(CorruptFrame(reason: "length"))
+}
+
+@test
+fn decode_reads_what_encode_writes() {
+  frame = Frame(id: 0x1234, flags: 0xAB, payload: Bytes.encode_utf8("hi"))
+  assert encode(frame).slice(0, 9) == Bytes.hex("454dab123400026869")
+  assert decode(encode(frame)) == frame
+}
+
+@test
+fn decode_rejects_a_changed_byte() {
+  encoded = encode(Frame(id: 1, flags: 2, payload: Bytes.encode_utf8("hi")))
+  changed = Bytes.concat([encoded.slice(0, 7), Bytes.encode_utf8("H"), encoded.slice(8, 13)])
+  reason = {
+    decode(changed)
+    "none"
+  } escape {
+    CorruptFrame(reason:) -> reason
+  }
+  assert reason == "checksum"
+}

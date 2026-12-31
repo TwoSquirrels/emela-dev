@@ -1,0 +1,215 @@
+# The expression language: parsing, constant folding and evaluation.
+
+import Lexer.{Token, Number, Name, Keyword, Symbol, SyntaxError}
+import Std.Map.{Map}
+
+pub enum Op {
+  Add
+  Sub
+  Mul
+  Div
+}
+  derive Eq, Show
+
+pub enum Expr {
+  IntLit(Int)
+  Var(String)
+  Neg(Expr)
+  Binary(Op, Expr, Expr)
+  Let(name: String, value: Expr, body: Expr)
+  If(cond: Expr, then: Expr, otherwise: Expr)
+}
+  derive Eq, Show
+
+# ---- Parsing ----
+#
+# Each function returns what it read and the tokens after it.
+
+pub fn parse(source: String) -> Expr fails SyntaxError {
+  expr(Lexer.lex(source)) match {
+    (parsed, [])    -> parsed
+    (_, [next, ..]) -> fail unexpected(next)
+  }
+}
+
+fn expr(tokens: List[Token]) -> (Expr, List[Token]) fails SyntaxError {
+  tokens match {
+    [Keyword("let"), Name(name), Symbol("="), ..rest] -> {
+      (value, rest) = expr(rest)
+      (body, rest) = expr(expect(Keyword("in"), rest))
+      (Let(name:, value:, body:), rest)
+    }
+    [Keyword("if"), ..rest] -> {
+      (cond, rest) = expr(rest)
+      (then, rest) = expr(expect(Keyword("then"), rest))
+      (otherwise, rest) = expr(expect(Keyword("else"), rest))
+      (If(cond:, then:, otherwise:), rest)
+    }
+    _ -> sum(tokens)
+  }
+}
+
+fn sum(tokens: List[Token]) -> (Expr, List[Token]) fails SyntaxError {
+  (first, rest) = product(tokens)
+  loop go(left: first, rest:) {
+    rest match {
+      [Symbol("+"), ..rest] -> {
+        (right, rest) = product(rest)
+        go(Binary(Add, left, right), rest)
+      }
+      [Symbol("-"), ..rest] -> {
+        (right, rest) = product(rest)
+        go(Binary(Sub, left, right), rest)
+      }
+      _ -> (left, rest)
+    }
+  }
+}
+
+fn product(tokens: List[Token]) -> (Expr, List[Token]) fails SyntaxError {
+  (first, rest) = atom(tokens)
+  loop go(left: first, rest:) {
+    rest match {
+      [Symbol("*"), ..rest] -> {
+        (right, rest) = atom(rest)
+        go(Binary(Mul, left, right), rest)
+      }
+      [Symbol("/"), ..rest] -> {
+        (right, rest) = atom(rest)
+        go(Binary(Div, left, right), rest)
+      }
+      _ -> (left, rest)
+    }
+  }
+}
+
+# `let` and `if` are read here too, since the inputs have them as operands without parentheses
+# (`(x - if y then 1 else 2)`). They extend as far to the right as possible.
+fn atom(tokens: List[Token]) -> (Expr, List[Token]) fails SyntaxError {
+  tokens match {
+    [Number(n), ..rest]  -> (IntLit(n), rest)
+    [Name(name), ..rest] -> (Var(name), rest)
+    [Symbol("-"), ..rest] -> {
+      (operand, rest) = atom(rest)
+      (Neg(operand), rest)
+    }
+    [Symbol("("), ..rest] -> {
+      (inner, rest) = expr(rest)
+      (inner, expect(Symbol(")"), rest))
+    }
+    [Keyword("let"), ..] -> expr(tokens)
+    [Keyword("if"), ..]  -> expr(tokens)
+    [next, ..]           -> fail unexpected(next)
+    []                   -> fail SyntaxError(message: "unexpected end of the expression")
+  }
+}
+
+fn expect(token: Token, tokens: List[Token]) -> List[Token] fails SyntaxError {
+  tokens match {
+    [next, ..rest] where next == token -> rest
+    [next, ..]                         -> fail unexpected(next)
+    []                                 -> fail SyntaxError(message: "expected #{token} at the end")
+  }
+}
+
+fn unexpected(token: Token) -> SyntaxError {
+  SyntaxError(message: "unexpected #{token}")
+}
+
+# ---- Constant folding ----
+
+pub fn fold(expr: Expr) -> Expr {
+  expr match {
+    IntLit(_)                 -> expr
+    Var(_)                    -> expr
+    Neg(operand) -> fold(operand) match {
+      IntLit(n) -> IntLit(-n)
+      folded    -> Neg(folded)
+    }
+    Binary(op, left, right)   -> fold_binary(op, fold(left), fold(right))
+    Let(name:, value:, body:) -> Let(name:, value: fold(value), body: fold(body))
+    If(cond:, then:, otherwise:) -> fold(cond) match {
+      IntLit(0) -> fold(otherwise)
+      IntLit(_) -> fold(then)
+      folded    -> If(cond: folded, then: fold(then), otherwise: fold(otherwise))
+    }
+  }
+}
+
+fn fold_binary(op: Op, left: Expr, right: Expr) -> Expr {
+  (op, left, right) match {
+    (_, IntLit(a), IntLit(b)) -> IntLit(apply(op, a, b))
+    (Add, x, IntLit(0))       -> x
+    (Add, IntLit(0), x)       -> x
+    (Mul, _, IntLit(0))       -> IntLit(0)
+    (Mul, IntLit(0), _)       -> IntLit(0)
+    (Mul, x, IntLit(1))       -> x
+    (Mul, IntLit(1), x)       -> x
+    _                         -> Binary(op, left, right)
+  }
+}
+
+# Division truncates toward zero. Division by zero gives 0.
+fn apply(op: Op, a: Int, b: Int) -> Int {
+  op match {
+    Add -> a + b
+    Sub -> a - b
+    Mul -> a * b
+    Div -> if b == 0 { 0 } else { a / b }
+  }
+}
+
+pub fn count_nodes(expr: Expr) -> Int {
+  expr match {
+    IntLit(_)              -> 1
+    Var(_)                 -> 1
+    Neg(operand)           -> 1 + count_nodes(operand)
+    Binary(_, left, right) -> 1 + count_nodes(left) + count_nodes(right)
+    Let(value:, body:, ..) -> 1 + count_nodes(value) + count_nodes(body)
+    If(cond:, then:, otherwise:) -> 1
+      + count_nodes(cond)
+      + count_nodes(then)
+      + count_nodes(otherwise)
+  }
+}
+
+# ---- Evaluation ----
+
+## The value of `expr`. A variable that is not in `env` is 0.
+pub fn eval(expr: Expr, env: Map[String, Int]) -> Int {
+  expr match {
+    IntLit(n)                 -> n
+    Var(name)                 -> env.get(name).or(0)
+    Neg(operand)              -> -eval(operand, env)
+    Binary(op, left, right)   -> apply(op, eval(left, env), eval(right, env))
+    Let(name:, value:, body:) -> eval(body, env.insert(name, eval(value, env)))
+    If(cond:, then:, otherwise:) -> if eval(cond, env) != 0 {
+      eval(then, env)
+    } else {
+      eval(otherwise, env)
+    }
+  }
+}
+
+@test
+fn division_truncates_toward_zero() {
+  env = Map.from_list([("x", -7)])
+  assert eval(parse("x / 2"), env) == -3
+  assert fold(parse("-(7) / 2")) == IntLit(-3)
+  assert eval(parse("x / 0"), env) == 0
+  assert fold(parse("7 / 0")) == IntLit(0)
+}
+
+@test
+fn operands_can_be_let_and_if() {
+  assert eval(parse("10 - if 0 then 1 else 2 + 3"), Map.empty()) == 5
+  assert eval(parse("1 + let a = 2 in a * a"), Map.empty()) == 5
+}
+
+@test
+fn folding_applies_only_the_listed_rules() {
+  assert fold(parse("(x + 0) * 1")) == Var("x")
+  assert fold(parse("y * (2 - 2)")) == IntLit(0)
+  assert fold(parse("if 1 - 1 then x else y")) == Var("y")
+  assert count_nodes(fold(parse("x - 0"))) == 3
+}

@@ -1,0 +1,55 @@
+# Encodes each line as a frame, takes it through Base64, and verifies what comes back.
+
+import Checksum
+import Frame.{Frame, CorruptFrame}
+import Outcome.{Outcome}
+import Std.Bytes.{Bytes}
+
+type Totals(verified: Int, base64_bytes: Int, checksum: Int)
+
+pub error MalformedLine(line: String) derive Show
+
+pub fn run(text: String) -> Outcome fails MalformedLine | ParseError {
+  totals = text.split("\n")
+    |> List.filter(|line| line != "")
+    |> List.fold(from: Totals(verified: 0, base64_bytes: 0, checksum: 0), f: round_trip)
+  Outcome(
+    summary: "frames=#{totals.verified} b64_bytes=#{totals.base64_bytes}",
+    checksum: totals.checksum,
+  )
+}
+
+fn round_trip(totals: Totals, line: String) -> Totals fails MalformedLine | ParseError {
+  frame = parse_line(line)
+  encoded = Frame.encode(frame)
+  base64 = encoded.to_base64()
+  hex_tag = Frame.checksum_bytes(encoded).to_hex()
+  Totals(
+    verified: totals.verified + if reads_back(base64, frame) { 1 } else { 0 },
+    base64_bytes: totals.base64_bytes + base64.byte_size(),
+    checksum: Checksum.mix(totals.checksum, Checksum.of_string(hex_tag).bit_and(0xFF)),
+  )
+}
+
+fn parse_line(line: String) -> Frame fails MalformedLine | ParseError {
+  line.split("|") match {
+    [id, flags, payload] -> Frame(
+      id: Int.parse(id).bit_and(0xFFFF),
+      flags: Int.parse(flags).bit_and(0xFF),
+      payload: Bytes.encode_utf8(payload),
+    )
+    _ -> fail MalformedLine(line:)
+  }
+}
+
+fn reads_back(base64: String, frame: Frame) -> Bool {
+  Bytes.from_base64(base64) match {
+    None -> False
+    Some(encoded) -> {
+      decoded = Frame.decode(encoded)
+      decoded.id == frame.id && decoded.flags == frame.flags
+    } escape {
+      CorruptFrame(..) -> False
+    }
+  }
+}

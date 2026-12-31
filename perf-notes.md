@@ -10,6 +10,7 @@
 
 ## 計測環境とベンチマーク資産
 
+- 実用クロス言語ベンチマーク: [realworld-bench/](realworld-bench/)（4 つの実用シナリオを Emela・Rust・Go・Kotlin・TS・Python・Gleam・MoonBit の 8 言語・18 ランタイムで比較。レポート: [reports/v0.30.0-realworld-crosslang.md](reports/v0.30.0-realworld-crosslang.md)）
 - ベンチマーク本体: [bench/src/main.emel](bench/src/main.emel)（15 種の同期・純粋計算系ワークロードを 1 バイナリーに収録。引数で種目と反復回数を受け取るため `ceval` で畳まれない）
 - バージョン比較ランナー: [bench/compare_versions.py](bench/compare_versions.py)（新旧 2 つの `emela` CLI で交互実行・起動時間差引・出力サイズ・`-DEMELA_ALLOC_STATS` を一括計測）
 - 起動時間差引ランナー: [bench/profile_all.py](bench/profile_all.py)（`time.monotonic_ns()` を使用。WSL2 は Wall Clock が約 30 秒おきに数秒前後するため常に Monotonic Clock で計測する）
@@ -95,3 +96,4 @@
 - **汎用 11 ワークロード幾何平均**: native **2.32x**、WASM **2.33x**、Node.js **1.52x**、Bun **1.63x**（出力サイズ: native −6.4% / WASM −10.4% / JS −11.9%）。
 - **特に大きい改善**: `json_roundtrip`（native 15.32x、割り当て −94.3%）、`bytes_codec`（native 15.32x、割り当て −99.97%）、`list_ops`（native 3.16x / WASM 3.39x、割り当て −80.4%）、`array_chain_fold`（Node 4.58x / Bun 3.28x、割り当て −99.7%）。
 - **重点 4 パターン**: `string_concat_loop`（native 522.72x / WASM 52.15x）、`array_set_loop`（Bun 23.04x / Node 5.56x）、`map_union`（native 41.18x / WASM 16.93x）、`record_array_update`（native 12.89x / Bun 15.86x、割り当て −99.995%）。
+- **8 言語実用比較（[reports/v0.30.0-realworld-crosslang.md](reports/v0.30.0-realworld-crosslang.md)）**: Emela native は `json_pipeline` 8.28 ms・`log_analyzer` 14.67 ms・`ast_eval` 15.47 ms で Go / Rust / MoonBit native の 1.0〜1.6 倍帯・Kotlin 以上（バイナリー 350.5 KiB 最小）。一方、`frame_codec`（29.77 ms、Go/Rust 比 6〜7 倍）は `Std.Bytes` に `fold` がなく `Bytes.to_list |> List.fold` になったコスト、JS ターゲット（TS 比 2〜6 倍）は `#1739`・`#1741` の伸びしろが明確に表れた。

@@ -1,0 +1,86 @@
+# Collects the alerts of each service from an access log and formats them as a report.
+
+import Checksum
+import Outcome.{Outcome}
+import Std.Map.{Map}
+
+type Entry(service: String, status: Int, latency_ms: Int)
+
+type Alerts(count: Int, errors: Int, slow: Int, max_ms: Int, sum_ms: Int)
+
+type Stats(parsed: Int, malformed: Int, services: Map[String, Alerts])
+
+pub fn run(text: String) -> Outcome {
+  stats = text.trim().split("\n")
+    |> List.fold(from: Stats(parsed: 0, malformed: 0, services: Map.empty()), f: read_line)
+
+  report = stats.services.to_list().map(|(service, alerts)| report_line(service, alerts)).join("\n")
+  Outcome(
+    summary: "parsed=#{stats.parsed} malformed=#{stats.malformed} services=#{stats.services.size()} bytes=#{report.byte_size()}",
+    checksum: Checksum.of_string(report),
+  )
+}
+
+fn read_line(stats: Stats, line: String) -> Stats {
+  parse_entry(line) match {
+    None -> Stats(malformed: stats.malformed + 1, ..stats)
+    Some(entry) -> Stats(
+      parsed: stats.parsed + 1,
+      services: if is_error(entry) || is_slow(entry) {
+        stats.services.update(entry.service, |found| Some(add_alert(found, entry)))
+      } else {
+        stats.services
+      },
+      ..stats,
+    )
+  }
+}
+
+fn parse_entry(line: String) -> Option[Entry] {
+  line.split(" ") match {
+    [_, _, service, status, latency, _] -> {
+      Some(Entry(service:, status: parse_natural(status), latency_ms: parse_natural(latency)))
+    } escape {
+      ParseError(..) -> None
+    }
+    _ -> None
+  }
+}
+
+fn parse_natural(s: String) -> Int fails ParseError {
+  n = Int.parse(s)
+  if n < 0 { fail ParseError(input: s) } else { n }
+}
+
+fn is_error(entry: Entry) -> Bool {
+  entry.status >= 400
+}
+
+fn is_slow(entry: Entry) -> Bool {
+  entry.latency_ms >= 200
+}
+
+fn add_alert(found: Option[Alerts], entry: Entry) -> Alerts {
+  alerts = found.or(Alerts(count: 0, errors: 0, slow: 0, max_ms: 0, sum_ms: 0))
+  Alerts(
+    count: alerts.count + 1,
+    errors: alerts.errors + if is_error(entry) { 1 } else { 0 },
+    slow: alerts.slow + if is_slow(entry) { 1 } else { 0 },
+    max_ms: Int.max(alerts.max_ms, entry.latency_ms),
+    sum_ms: alerts.sum_ms + entry.latency_ms,
+  )
+}
+
+fn report_line(service: String, a: Alerts) -> String {
+  "#{service}: errors=#{a.errors} slow=#{a.slow} max_ms=#{a.max_ms} avg_ms=#{a.sum_ms / a.count}"
+}
+
+@test
+fn alerts_are_reported_by_service() {
+  outcome = run(
+    "0 INFO b 200 200 /\n1 INFO a 500 3 /\n2 INFO b 404 301 /\n3 INFO a 200 5 /\n4 BAD\n5 INFO a NaN 1 /\n",
+  )
+  report = "a: errors=1 slow=0 max_ms=3 avg_ms=3\nb: errors=1 slow=2 max_ms=301 avg_ms=250"
+  assert outcome.summary == "parsed=4 malformed=2 services=2 bytes=#{report.byte_size()}"
+  assert outcome.checksum == Checksum.of_string(report)
+}

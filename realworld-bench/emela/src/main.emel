@@ -1,0 +1,46 @@
+import AstEval
+import Checksum
+import FrameCodec
+import JsonPipeline
+import LogAnalyzer
+import Outcome.{Outcome}
+import Std.FileSystem.{FileSystem, SystemFileSystem}
+import Std.Process.{Args, Stdout, SystemArgs, SystemStdout}
+
+error Usage(message: String) derive Show
+
+fn main() {
+  with SystemArgs, SystemStdout, SystemFileSystem {
+    args <- Args
+    fs <- FileSystem
+    stdout <- Stdout
+    args.list() match {
+      [scenario, data_path, warmup, iters] -> {
+        text = fs.read_text(data_path)
+        (outcome, acc) = repeat(scenario, text, Int.parse(warmup), Int.parse(iters))
+        stdout.print_line("#{scenario} #{outcome.summary} ck=#{outcome.checksum} acc=#{acc}")
+      }
+      _ -> fail Usage(message: "<scenario> <data_path> <warmup> <iters>")
+    }
+  }
+}
+
+# Runs the scenario `warmup + iters` times. Returns the last outcome and the sum of the checksums of
+# the `iters` runs after the warmup.
+fn repeat(scenario: String, text: String, warmup: Int, iters: Int) {
+  loop go(n: 1, acc: 0) {
+    outcome = run(scenario, text)
+    next_acc = if n > warmup { Checksum.add(acc, outcome.checksum) } else { acc }
+    if n >= warmup + iters { (outcome, next_acc) } else { go(n + 1, next_acc) }
+  }
+}
+
+fn run(scenario: String, text: String) {
+  scenario match {
+    "json_pipeline" -> JsonPipeline.run(text)
+    "log_analyzer"  -> LogAnalyzer.run(text)
+    "ast_eval"      -> AstEval.run(text)
+    "frame_codec"   -> FrameCodec.run(text)
+    _               -> fail Usage(message: "unknown scenario `#{scenario}`")
+  }
+}

@@ -1,0 +1,10 @@
+data/
+build/
+emela/target/
+rust/target/
+go/bench-go
+kotlin/build/
+kotlin/libs/
+gleam/build/
+moonbit/target/
+moonbit/_build/

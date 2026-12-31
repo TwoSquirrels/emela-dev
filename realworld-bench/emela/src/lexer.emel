@@ -1,0 +1,79 @@
+# Splits an expression into tokens.
+
+import Std.Bytes.{Bytes}
+
+pub enum Token {
+  Number(Int)
+  Name(String)
+  Keyword(String)
+  Symbol(String)
+}
+  derive Eq, Show
+
+pub error SyntaxError(message: String) derive Show
+
+pub fn lex(source: String) -> List[Token] fails SyntaxError {
+  src = Bytes.encode_utf8(source)
+  loop go(i: 0, reversed: []) {
+    src.get(i) match {
+      None                      -> reversed.reverse()
+      Some(c) where is_space(c) -> go(i + 1, reversed)
+      Some(c) where is_digit(c) -> {
+        end = skip_while(src, i, is_digit)
+        n = Int.parse(text(src, i, end)) escape {
+          ParseError(input:) -> fail SyntaxError(message: "invalid number `#{input}`")
+        }
+        go(end, [Number(n), ..reversed])
+      }
+      Some(c) where is_letter(c) -> {
+        end = skip_while(src, i, is_name_byte)
+        go(end, [word(text(src, i, end)), ..reversed])
+      }
+      Some(_)                   -> go(i + 1, [symbol(text(src, i, i + 1)), ..reversed])
+    }
+  }
+}
+
+fn word(name: String) -> Token {
+  if ["let", "in", "if", "then", "else"].any(|keyword| keyword == name) {
+    Keyword(name)
+  } else {
+    Name(name)
+  }
+}
+
+fn symbol(s: String) -> Token fails SyntaxError {
+  if "()+-*/=".contains(s) && s != "" {
+    Symbol(s)
+  } else {
+    fail SyntaxError(message: "unexpected character `#{s}`")
+  }
+}
+
+fn text(src: Bytes, from: Int, to: Int) -> String {
+  src.slice(from, to).decode_utf8().or("")
+}
+
+# The first position from `i` on whose byte does not satisfy `holds`.
+fn skip_while(src: Bytes, i: Int, holds: fn(Int) -> Bool) -> Int {
+  src.get(i) match {
+    Some(c) where holds(c) -> skip_while(src, i + 1, holds)
+    _                      -> i
+  }
+}
+
+fn is_space(c: Int) -> Bool {
+  c == 0x20 || c == 0x09 || c == 0x0D
+}
+
+fn is_digit(c: Int) -> Bool {
+  c >= 0x30 && c <= 0x39
+}
+
+fn is_letter(c: Int) -> Bool {
+  c >= 0x61 && c <= 0x7A || c >= 0x41 && c <= 0x5A || c == 0x5F
+}
+
+fn is_name_byte(c: Int) -> Bool {
+  is_letter(c) || is_digit(c)
+}

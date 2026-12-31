@@ -1,0 +1,29 @@
+# Parses, folds and evaluates one expression per line.
+
+import Checksum
+import Expr
+import Lexer.{SyntaxError}
+import Outcome.{Outcome}
+import Std.Map.{Map}
+
+type Totals(exprs: Int, nodes: Int, value: Int, checksum: Int)
+
+pub fn run(text: String) -> Outcome fails SyntaxError {
+  env = Map.from_list([("x", 7), ("y", 13), ("z", 5)])
+  totals = text.split("\n")
+    |> List.filter(|line| line != "")
+    |> List.fold(from: Totals(exprs: 0, nodes: 0, value: 0, checksum: 0), f: |totals, line| {
+      expr = Expr.parse(line) |> Expr.fold
+      value = expr.eval(env)
+      Totals(
+        exprs: totals.exprs + 1,
+        nodes: totals.nodes + expr.count_nodes(),
+        value: Checksum.add(totals.value, value.abs()),
+        checksum: Checksum.mix(totals.checksum, value.bit_and(0xFF)),
+      )
+    })
+  Outcome(
+    summary: "exprs=#{totals.exprs} nodes=#{totals.nodes} val=#{totals.value}",
+    checksum: totals.checksum,
+  )
+}

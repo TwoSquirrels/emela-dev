@@ -1,0 +1,96 @@
+# Validates orders, aggregates the sales by category and encodes a summary.
+
+import Checksum
+import Outcome.{Outcome}
+import Std.Dynamic.{Dynamic, Decode, Encode, DecodeError}
+import Std.Json
+import Std.Map.{Map}
+
+type Order(id: String, category: String, amount_cents: Int, status: String) derive Decode
+
+enum Checked {
+  Sale(category: String, amount_cents: Int)
+  Refund
+  Invalid
+}
+
+type Sales(count: Int, total_cents: Int, max_cents: Int)
+
+type Totals(valid: Int, invalid: Int, refunded: Int, sales: Map[String, Sales])
+
+type CategorySummary(category: String, count: Int, max_cents: Int, total_cents: Int) derive Encode
+
+type Summary(categories: List[CategorySummary], invalid: Int, refunded: Int, valid: Int)
+  derive Encode
+
+pub fn run(text: String) -> Outcome fails Json.SyntaxError | DecodeError {
+  totals = Json.parse(text)
+    |> Dynamic.field("orders", Dynamic.list(|row| row))
+    |> List.map(check)
+    |> List.fold(from: Totals(valid: 0, invalid: 0, refunded: 0, sales: Map.empty()), f: count)
+
+  json = summarize(totals) |> Json.encode
+  Outcome(
+    summary: "valid=#{totals.valid} invalid=#{totals.invalid} refunded=#{totals.refunded} bytes=#{json.byte_size()}",
+    checksum: Checksum.of_string(json),
+  )
+}
+
+fn check(row: Dynamic) -> Checked {
+  {
+    order: Order = Decode.from_dynamic(row)
+    amount_cents = order.amount_cents
+    if order.id == "" || order.category == "" || amount_cents < 1 || amount_cents > 1000000 {
+      Invalid
+    } else {
+      order.status match {
+        "paid"     -> Sale(category: order.category, amount_cents:)
+        "shipped"  -> Sale(category: order.category, amount_cents:)
+        "refunded" -> Refund
+        _          -> Invalid
+      }
+    }
+  } escape {
+    DecodeError(..) -> Invalid
+  }
+}
+
+fn count(totals: Totals, checked: Checked) -> Totals {
+  checked match {
+    Invalid -> Totals(invalid: totals.invalid + 1, ..totals)
+    Refund  -> Totals(valid: totals.valid + 1, refunded: totals.refunded + 1, ..totals)
+    Sale(category:, amount_cents:) -> Totals(
+      valid: totals.valid + 1,
+      sales: totals.sales.update(category, |found| Some(add_sale(found, amount_cents))),
+      ..totals,
+    )
+  }
+}
+
+fn add_sale(found: Option[Sales], cents: Int) -> Sales {
+  found match {
+    None -> Sales(count: 1, total_cents: cents, max_cents: cents)
+    Some(s) -> Sales(
+      count: s.count + 1,
+      total_cents: s.total_cents + cents,
+      max_cents: Int.max(s.max_cents, cents),
+    )
+  }
+}
+
+fn summarize(totals: Totals) -> Summary {
+  categories = totals.sales.to_list().map(|(category, s)| {
+    CategorySummary(category:, count: s.count, max_cents: s.max_cents, total_cents: s.total_cents)
+  })
+  Summary(categories:, invalid: totals.invalid, refunded: totals.refunded, valid: totals.valid)
+}
+
+@test
+fn rows_that_break_a_rule_are_invalid() {
+  outcome = run(
+    "{\"orders\":[{\"id\":\"a\",\"category\":\"toys\",\"amount_cents\":5,\"status\":\"paid\"},{\"id\":\"\",\"category\":\"toys\",\"amount_cents\":5,\"status\":\"paid\"},{\"id\":\"b\",\"amount_cents\":5,\"status\":\"paid\"},{\"id\":\"c\",\"category\":\"toys\",\"amount_cents\":5,\"status\":\"refunded\"},7]}",
+  )
+  expected = "{\"categories\":[{\"category\":\"toys\",\"count\":1,\"max_cents\":5,\"total_cents\":5}],\"invalid\":3,\"refunded\":1,\"valid\":2}"
+  assert outcome.summary == "valid=2 invalid=3 refunded=1 bytes=#{expected.byte_size()}"
+  assert outcome.checksum == Checksum.of_string(expected)
+}
