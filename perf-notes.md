@@ -18,6 +18,7 @@
 ## 計測環境とベンチマーク資産
 
 - 公式継続ベンチマーク: `emela/benchmark/`（2026/12/27 `#1347` で追加。`main` push ごとに `.github/workflows/bench.yml` が `run.py --bmf bmf.json` を回して Bencher へ送信）。現時点は `empty` / `binary-trees` / `fannkuch-redux` / `n-body` の 4 問（C・JS・Emela 対照、全問約 1 分）のみで、実用処理や `effect` / `handler` / `Task` 系は未収録。
+  - **現行ハーネス（`run.py` / `bench.yml`）の重大欠陥（2027/01/01 実測確認、詳細調査・2 ステップ再設計計画: [reports/benchmark-redesign-research.md](reports/benchmark-redesign-research.md)）**: ① native 全系列の `peak-memory` が Python 親プロセスの RSS（約 19 MB）を継承して塗りつぶされている（実体は `empty` 1.6 MB・`binary-trees 16` 5.8 MB）、② JS の `artifact-size` が `main.mjs` 単体（全体の約 3%、3.8 KB）しか測らずランタイム等（計 116 KB）を落としている、③ GitHub Actions 共有ランナーの CPU 機種差で同一コードの A/A 比較でも `latency` 38%・`vs-c` 最大 23.5% ブレる（`--testbed` に CPU 機種を含めていないため混在）。④ `build-time`・C/JS 対照・`vs-js`・全サイズ比率・`with Process()` ベースライン・決定論的 `-DEMELA_ALLOC_STATS` が未送信。⑤ `binary-trees` は Emela の `Node(Empty, Empty)` 静的共有で C より割当数が半減している。⑥ `emela_runtime.c` の `em_bins` は `munmap`/`madvise` を持たずピーク後メモリーを保持し続ける。
 - 実用クロス言語ベンチマーク: [realworld-bench/](realworld-bench/)（4 つの実用シナリオを Emela・Rust・Go・Kotlin・TS・Python・Gleam・MoonBit の 8 言語・18 ランタイムで比較。レポート: [reports/v0.30.0-realworld-crosslang.md](reports/v0.30.0-realworld-crosslang.md)）
 - ベンチマーク本体: [bench/src/main.emel](bench/src/main.emel)（15 種の同期・純粋計算系ワークロードを 1 バイナリーに収録。引数で種目と反復回数を受け取るため `ceval` で畳まれない）
 - バージョン比較ランナー: [bench/compare_versions.py](bench/compare_versions.py)（新旧 2 つの `emela` CLI で交互実行・起動時間差引・出力サイズ・`-DEMELA_ALLOC_STATS` を一括計測）
