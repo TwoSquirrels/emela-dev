@@ -77,6 +77,12 @@
 - **AI が自然と踏みやすい崖**: ループ内での `acc.append([x])`（O(n²)、`Request.add_header` や `x/sql` に既出）、前置補間 `"#{x},#{acc}"`（O(n²)）、ループ内 `List.get(i)` / `List.length`、タプル再構築を伴う非末尾再帰（`span` 等、スタック消費）。
 - **`Array` より `List`（特に捕捉付きラムダの `List.fold`）が圧倒的**: `selfhost` で `List.*` 580 回（`List.fold` 149、`List.reverse` 122、`List.flatten` 87、`List.append` 81、`List.map` 74）。`Option` と `fail` / `escape` / `with` も現行 `x/` では極めて高密度（`None` 333 / `Some` 285 / `with` 237 / `fail` 193 / `escape` 116）。
 - **アルゴリズム記述で「本来素直に書きたい形」（生存者バイアスを外した目標）**: 状態変数が多い複雑なアルゴリズム（DP・Dijkstra・Union-Find・パーサーカーソル等）は `loop` での多引数バケツリレーより **局所 `scoped with` + `State`** の方が見通しがよく、単純な反復＋早期終了は **`for` + `Seq`（`break` 付き）** が素直。現状の都合でこれらを避けさせるのではなく、「ローカルに閉じた `State`（特に `State[Array[T]]` の `update`）を in-place ローカル変数へ落とす」「純粋な `for` / `Seq` をファイバー生成なしの通常ループへ融合する」ことを最適化の目標に据える。
+- **典型 90 問（001〜030、v0.30.0）からの実戦フィードバック（詳細・構文/標準ライブラリ/診断の論点含む: [reports/v0.30.0-typical90-feedback.md](reports/v0.30.0-typical90-feedback.md)）**:
+  - **native の実用速度と `Array.set` in-place**: 全 30 問が最大入力で 1 秒以内に完走（多くが `g++ -O2` 並み〜上回る）。`List.fold` 累積値・タプル・`opaque type`（`Dsu`）・更新直前読み出し・入れ子 `loop` で native の in-place 更新が効いており、004 では `State` を使う `dyn handler`（`Scanner`）の約 400 万回呼び出しも 1 秒未満に収まった。
+  - **JS の `Array.set` 全体コピーによる O(n²) の崖**: 003（10 万頂点の隣接リスト構築＋BFS）で native 0.10〜0.15 s に対し JS **36.67 s**。`List.fold` の累積値や BFS タプル `(next, dist)` 経由の `Array.set` が現行 `linear_arrays` から漏れて毎回全体コピーになっている。既定ターゲットが JS のため影響が大きい。
+  - **小さな `enum` 木の大量作り替え（023 `Ways` 二分木）**: native で配列版 0.84〜1.07 s に対し `enum` 木版 A が 19.64 s・版 C が **26.87 s**（約 20〜30 倍）。`skip` / `merge` / `place` での Perceus `reuse` 不発・補助関数 `vacant` / `king` による RC 増減・中間ノード生成が疑われており、実コードの好再現ケース（現行 `binary-trees` が木変換の `reuse` を測れていない裏付けでもある）。
+  - **in-place 更新の可視性不足**: `Array[Array[Int]]` や `State[Array[T]]`、クロージャー捕捉で in-place になるかコードから分からないため、利用者が自衛で 1 次元平坦化やタプル引き回しへ逃げざるを得ない。
+  - **その他プロファイル候補**: 009 偏角ソート（`Array.sort_by(Float.compare)` の関数値呼び出し）、030 ふるい（1,000 万要素への `Array.get` の `Option` / 境界検査）、017 Fenwick Tree（10 万タプルソート）。
 
 ### 今後の優先候補（v0.30.0 直後・新 IR 設計中を踏まえた整理）
 
