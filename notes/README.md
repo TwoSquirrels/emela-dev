@@ -12,14 +12,21 @@
 
 ### `x/math` の拡充（最優先・4 本の個別 PR）
 
-`x/math/README.md` の「今後」に明記されている 4 領域をそれぞれ独立した PR で実装する。まず `x/`（`hypot`）と `x-2/`（剰余）の 2 並列で着手する。
+`x/math/README.md` の「今後」に明記されている 4 領域をそれぞれ独立した PR で実装する。まず `x/`（`hypot`）と `x-2/`（`remainder`）の 2 並列で着手する。
 
 1. `hypot(x, y)`
-2. 剰余（`fmod` / `remainder`）
+   - FreeBSD `e_hypot.c` は最大誤差 1.21 ulp（Zimmermann 誤差表）で弱く、ホスト `Math.hypot` も Node 26.15.1 と Bun 1.5.0 で結果が異なるため不採用。
+   - 純 Emela の Exact residual 方式（Dekker 積＋中点厳密判定＋非正規化数丸め、0.5 ulp / correctly rounded）を採用する。結果が数学的に一意に固定されるため、将来の `Float.sqrt`（`spec#44`）・`Float.to_bits`（`spec#45`）・`Float.fma`（`spec#162`）やコンパイラ最適化で出力ビットを変えずに高速化できる。
+   - `spec#44` で `core` から外れた経緯を踏まえ、ベクトルノルムではなく `atan2` と対になる 2 次元スカラー関数として位置づけ、`hypot(±∞, NaN) == +∞` の例外規則を明記する（3D 向けの入れ子 `hypot(hypot(x, y), z)` は順序依存・丸め誤差が出るため推奨しない）。
+2. 剰余（`remainder(x, y)`）
+   - Emela の `Float %` が仕様上すでに exact な `fmod` のため `fmod` は追加せず、README で `%` の仕様を補足する。
+   - IEEE 754 最近接偶数丸め剰余を `Math.remainder` として、CPython 方式（`%` の上に約 10 行・0 ulp / exact・ビット操作不要）で実装する。
+   - v0.29.2 の WASM では `%` にバグがあり `emela#1385`（v0.30.0）で修正されたため、`Pome.toml` の `emela` 下限を `0.30.0` に引き上げる。
+   - 浮動小数点の floored / Euclidean 剰余（`rem_euclid` 等）は負の極小値で `r == |y|` に丸まり不変条件が破綻するため見送り、整数側は `core`（`spec#208`）で扱う。
 3. 誤差関数（`erf` / `erfc`）
 4. ガンマ関数（`tgamma` / `lgamma`）
 
-- **品質基準**: 純粋 Emela の IEEE 754 binary64 演算だけで書き、JS / WASM / native（`EMELA_CC_ARGS="-O3"` 込み）でビット単位完全一致を保証する。FreeBSD `msun`（`e_hypot.c`・`e_fmod.c`・`e_remainder.c` 等）由来で各ファイル先頭に著作権表示を載せ、MPFR / mpmath の高精度基準値（1300〜1600 bit）との ulp 誤差（1〜2 ulp）および特別値（±0・±∞・NaN・非正規化数・オーバーフロー／アンダーフロー境界）をテストする。
+- **品質基準**: 純粋 Emela の IEEE 754 binary64 演算だけで書き、JS / WASM / native（`EMELA_CC_ARGS="-O3"` 込み）でビット単位完全一致を保証する。参照実装由来のコードには各ファイル先頭に著作権表示を載せ、MPFR / mpmath（1300〜1600 bit）や厳密整数検証で精度と特別値（±0・±∞・NaN・非正規化数・オーバーフロー／アンダーフロー境界）をテストする。
 
 ### その後の `emela-lang/x` パッケージ優先順
 
