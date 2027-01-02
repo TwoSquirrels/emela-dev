@@ -65,7 +65,7 @@
 - `#1740`: JS 関数・ループ内で閉じた `Int64` の 32-bit 整数ペア化（`BigInt` 回避）
 - `#1741`: JS `Option[T]`・フィールドなし enum の非ボックス表現
 - `#1807`: ドキュメント全般（`docs/`・`README.md` 等）の作業メモ混入・事実矛盾・古い記述の棚卸し報告
-- `#1446`・`#1448`、`spec#101`、`spec#198`（文字列・数値変換 API 整理）、`spec#199`（ビルドキャッシュ・分割コンパイルと `[target.native.cc]` 仕様整理）、`spec#203`（`Std.Command` 拡張相談）
+- `#1446`・`#1448`、`spec#101`、`spec#198`（文字列・数値変換 API 整理）、`spec#199`（ビルドキャッシュ・分割コンパイルと `[target.native.cc]` 仕様整理）、`spec#203`（`Std.Command` 拡張相談）、`spec#205`（`List` 不足 API 整理）、`spec#206`（`Std.Array` 不足 API 整理）、`spec#207`（`Std.Map` / `Std.Set` 不足 API 整理）、`spec#208`（数値型 `core` 不足 API 整理）、`x#82`（`math` 拡充）・`x#83`（`heap`）・`x#84`（`deque`）・`x#85`（`bigint`）・`x#86`（`prng`）
 
 ## 実コード観察から見えたイディオムのギャップと優先順位
 
