@@ -27,18 +27,29 @@
 - ツール環境: `node` v26.15.1、`bun` 1.5.0・`hyperfine` 2.0.0・`wasmtime` 52.0.1（[mise.toml](mise.toml)）、`rustc` / `cargo` 1.98.0、`gcc` 14.2.0、`clang` 18.1.3、Intel Core 7 240H（WSL2）
 - コンパイル時間メモ（release、`bench/` 464 行＋std）: `check` 114 ms、`build --target js` 165 ms、`build --target wasm` 205 ms、`build --target native` 6,065 ms（約 96% が `gcc` による `emela_runtime.c` コンパイル）。
 
-## 現在の進捗（2026/12/31）
+## 現在の進捗（2027/01/03）
+
+### 進行中の作業方針（Emela 本体 PR 一時休止 → `emela-lang/x` 優先）
+
+- **`emela-lang/emela` 本体への新規 PR は一時休止中**: ライセンス改訂（`#1810`・`#1816`: `Apache-2.0 WITH LLVM-exception` ＋ `Apache-2.0 OR 0BSD` ＋ Unicode-3.0 扱い）と collaborator 追加が整うまで待つ方針。再開後に [fork PR #3](https://github.com/TwoSquirrels/emela/pull/3) の上流提出・ベンチマーク Step 2・023 `Ways` 二分木のプロファイル等を再開する。
+- **`emela-lang/x` の 2 worktree 体制で `x/math` を進める**:
+  - `x/`（`main` `4ebc86c`、`origin` = `git@github.com:TwoSquirrels/emela-x.git`、`upstream` = `https://github.com/emela-lang/x.git`）と `x-2/`（`4ebc86c`、detached HEAD）をセットアップ済み（`.gitignore` にも `/x-2/` 追加済み）。
+  - **次の実装予定（それぞれ別 PR）**: `x/math/README.md` の「今後」に明記されている 4 領域（① `hypot`、② 剰余 `fmod` / `remainder`、③ 誤差関数 `erf` / `erfc`、④ ガンマ関数 `tgamma` / `lgamma`）をまず `x/`（`hypot`）と `x-2/`（剰余）から 2 並列で進める。
+  - **`x/math` の品質基準**: 純粋 Emela の IEEE 754 binary64 演算だけで書き、JS / WASM / native（`-O3` 込み）でビット単位完全一致を保証する。FreeBSD `msun`（`e_hypot.c` 等）由来で各ファイル先頭に著作権表示を載せ、MPFR / mpmath 高精度基準値との ulp 誤差・特別値（±0・±∞・NaN・非正規化数）をテストする。
+  - **その後の `x` 優先順**: 整数系 `gcd` / `lcm` / `isqrt`（`Math.Numeric` の `Integral` trait＋ジェネリクス案、`x#82` 反応待ち）→ `deque`（2 本 `List`、`x#84`）・`heap`（Leftist/Pairing ヒープ、`x#83`）・`prng`（`x#86`）→ `bigint`（`spec#131` の JS in-place `Array` と `spec#208` の `leading_zeros` 整備後の方が二度手間が少ない、`x#85`）。
 
 ### Open PR（Ready、`#1641`・`#1766` 込み `252dc5eb5` ベース）
 
 - **`#1777`（`emela-2/`、`perf/lir-multi-value-return`、Resolves `#1609`）**: LIR 複数結果基盤（`Function::results`・`Term::Return(Vec<Operand>)`・`Stmt::Let::dsts`）＋ `multi_return` パス（既定上限 2 語）。`#1641` 上で WASM 参照入りレコード 2.17x、`bytes_codec` 割り当て −17%（1.08x / 1.09x）、mostly-`None` 木探索 8,002 → 2、コードサイズ縮小（C −0.07% / WASM −0.14% / ベンチバイナリー −1.0%）。CI・CodeRabbit・独立 Gemini レビューすべて緑、`MERGEABLE` でレビュー待ち。
-- **[fork PR #3](https://github.com/TwoSquirrels/emela/pull/3)（`emela/`、`bench/problems-and-policy`、Draft）**: ベンチマークハーネス修正（`launch.c` による `peak-memory` 親 RSS 汚染修正、JS 全 `.mjs` 合計 `artifact-size`、CPU モデル別 Bencher `--testbed`、`-DEMELA_ALLOC_STATS` の `allocations`、`build-time`・C/JS 対照・`vs-js`・`empty-process`・C なし問題対応・`benchmark/README.md` 更新）。上流がライセンス改訂準備（`#1810`・`#1816`）で一時的に外部 PR 作成を制限しているため fork に Draft 保管中。解除後に上流へ提出予定。
+- **[fork PR #3](https://github.com/TwoSquirrels/emela/pull/3)（`emela/`、`bench/problems-and-policy`、Draft）**: ベンチマークハーネス修正（`launch.c` による `peak-memory` 親 RSS 汚染修正、JS 全 `.mjs` 合計 `artifact-size`、CPU モデル別 Bencher `--testbed`、`-DEMELA_ALLOC_STATS` の `allocations`、`build-time`・C/JS 対照・`vs-js`・`empty-process`・C なし問題対応・`benchmark/README.md` 更新）。上流のライセンス改訂・collaborator 追加後に上流へ提出予定。
 
 ### 上流の直近状況
 
 - 統合最適化 PR `#1641` および scheduler 最適化 `#1766`（`cell_fields`・`tail_suspend`・`EnumDef::is_mutable`）が `upstream/main` へマージ済み。
 - **v0.30.0（Alice）リリース済み**（2026/12/31、`3c45233eb`）。`v0.29.3` → `v0.30.0` の全体比較（15 種目＋実用 4 シナリオ）は [reports/v0.30.0-runtime-perf.md](reports/v0.30.0-runtime-perf.md) に、実用 4 シナリオの 8 言語比較は [reports/v0.30.0-realworld-crosslang.md](reports/v0.30.0-realworld-crosslang.md) に記録済み。`v0.30.0` 後、IR 構成の整理・見直し期間に入る予定。
-- 次の設計潮流: UI（Calyx / antiwebui-emelx）絡みで、`Task` 起動コスト（`Task.race` の 3 fiber → 1 fiber 化や未使用 `suspend fn` によるファイバー生成問題）、`spec#194`（`newable-handler`: 動的に増やせる `State` や O(1) 可変コレクションの道）、RC ＋ 部分的循環参照 GC（静的解析での対象絞り込み）が活発に議論されている。
+- **既存 `emela-lang/spec` 提案（重複起票回避メモ）**: `spec#44`/`#47`（`Float.sqrt`・数学マイルストーン）、`spec#45`（IEEE ビット列）、`spec#131`（`Array.generate` / `Array.swap` / JS in-place）、`spec#159`（`Array.update` + ネスト O(1)）、`spec#160`/`#166`（optimization remarks）、`spec#162`（`Float.fma`）、`spec#163`（`Std.Array2d`）、`spec#165`（`Std.HashMap`/`HashSet`）、`spec#194`（`newable-handler`）。
+- **設計メモ: `Option` / `None` とニッチ最適化**: `None` 自体は全 3 ターゲットで既に静的シングルトンで確保ゼロ（C `EM_NONE`、JS `$None`、WASM 静的 `None`）。実際に確保が残るのは `Some(x)` 側で、参照型 `Option[Ref]` はニッチ最適化（`None = NULL`、`Some(ptr) = ptr`）で `#1777` 無しでも 1 語化でき、スカラー型 `Option[Int]` やタプル `(A, B)` は `#1777` の多値返しでゼロ確保化できる（独立・補完関係）。JS は空リスト `[]` が `null` のため `None = null` は衝突し、`$None` シングルトンを番兵にする（`#1741`）。
+- 次の設計潮流: UI（Calyx / antiwebui-emelx）絡みで、`Task` 起動コスト（`Task.race` の 3 fiber → 1 fiber 化や未使用 `suspend fn` によるファイバー生成問題）、`spec#194`、RC ＋ 部分的循環参照 GC（静的解析での対象絞り込み）が活発に議論されている。
 
 ### マージ済み PR（12 本）
 
