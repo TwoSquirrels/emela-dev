@@ -1,6 +1,6 @@
 # Emela 性能調査・計測メモ
 
-このファイルは、Emela の全ターゲット（JS / WASM / native）を対象とした性能改善の現在地、判断軸、実コード観察、設計調査の結論、棄却した仮説の教訓をまとめた作業メモである。全体の進捗や性能以外の開発作業（`emela-lang/x` のパッケージ開発、`spec` 相談 Issue、他言語のツール・設計知見など）は [dev.md](dev.md) を参照する。
+このファイルは、Emela の全ターゲット（JS / WASM / native）を対象とした性能改善の現在地、判断軸、実コード観察、設計調査の結論、棄却した仮説の教訓をまとめた作業メモである。全体の進捗や性能以外の開発作業（`emela-lang/x` のパッケージ開発、`spec` 相談 Issue、他言語のツール・設計知見など）は [README.md](README.md) を参照する。
 
 ## 現在の最適化方針（v0 期）
 
@@ -29,7 +29,7 @@
 
 ## 現在の進捗（2027/01/03）
 
-- **`emela-lang/emela` 本体への新規 PR は一時休止中**（ライセンス改訂 `#1810`・`#1816` と collaborator 追加待ち。その間の `emela-lang/x` 作業は [dev.md](dev.md) へ）。再開後に [fork PR #3](https://github.com/TwoSquirrels/emela/pull/3) の上流提出・ベンチマーク Step 2・023 `Ways` 二分木のプロファイル等を再開する。
+- **`emela-lang/emela` 本体への新規 PR は一時休止中**（ライセンス改訂 `#1810`・`#1816` と collaborator 追加待ち。その間の `emela-lang/x` 作業は [README.md](README.md) へ）。再開後に [fork PR #3](https://github.com/TwoSquirrels/emela/pull/3) の上流提出・ベンチマーク Step 2・023 `Ways` 二分木のプロファイル等を再開する。
 
 ### Open PR（Ready、`#1641`・`#1766` 込み `252dc5eb5` ベース）
 
@@ -67,7 +67,7 @@
 - `#1739`: JS ローカルに閉じたタプル・レコードの割り当て削減（JS 向け SRA）
 - `#1740`: JS 関数・ループ内で閉じた `Int64` の 32-bit 整数ペア化（`BigInt` 回避）
 - `#1741`: JS `Option[T]`・フィールドなし enum の非ボックス表現
-- `#1446`・`#1448`、`spec#101`（性能関連の過去起票。その他の `spec` / `x` / ドキュメント系 Issue は [dev.md](dev.md) を参照）
+- `#1446`・`#1448`、`spec#101`（性能関連の過去起票。その他の `spec` / `x` / ドキュメント系 Issue は [README.md](README.md) を参照）
 
 ## 実コード観察から見えたイディオムのギャップと優先順位
 
