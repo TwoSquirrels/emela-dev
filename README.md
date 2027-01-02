@@ -4,7 +4,8 @@
 
 ## 含まれるもの
 
-- [AGENTS.md](AGENTS.md) — 開発ワークスペースの前提・手順・PR 点検項目のメモ
+- [AGENTS.md](AGENTS.md) — 開発ワークスペースの運用ルール・PR 点検項目
+- [docs/emela-overview.md](docs/emela-overview.md) — Emela の背景・設計原則・構成の概要
 - [notes/](notes/) — 流動的な作業メモ（[README.md](notes/README.md)・[perf.md](notes/perf.md)・テーマ別の調査メモ）
 - [reports/](reports/) — 外部共有用のレポート（一覧は [reports/README.md](reports/README.md)）
 - [bench/](bench/) — 全ターゲット（native / WASM / Node / Bun）比較用ベンチマークとプロファイルスクリプト
