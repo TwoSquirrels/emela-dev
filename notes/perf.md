@@ -1,6 +1,6 @@
 # Emela 性能調査・計測メモ
 
-このファイルは、Emela の全ターゲット（JS / WASM / native）を対象とした性能改善の現在地、判断軸、実コード観察、設計調査の結論、棄却した仮説の教訓をまとめた作業メモである。
+このファイルは、Emela の全ターゲット（JS / WASM / native）を対象とした性能改善の現在地、判断軸、実コード観察、設計調査の結論、棄却した仮説の教訓をまとめた作業メモである。性能以外の開発進捗（`emela-lang/x` のパッケージ開発、`spec` 相談 Issue、他言語のツール・設計知見など）は [dev.md](dev.md) を参照する。
 
 ## 現在の最適化方針（v0 期）
 
@@ -18,25 +18,18 @@
 ## 計測環境とベンチマーク資産
 
 - 公式継続ベンチマーク: `emela/benchmark/`（2026/12/27 `#1347` で追加。`main` push ごとに `.github/workflows/bench.yml` が `run.py --bmf bmf.json` を回して Bencher へ送信）。現時点は `empty` / `binary-trees` / `fannkuch-redux` / `n-body` の 4 問（C・JS・Emela 対照、全問約 1 分）のみで、実用処理や `effect` / `handler` / `Task` 系は未収録。
-  - **現行ハーネス（`run.py` / `bench.yml`）の重大欠陥（2027/01/01 実測確認、詳細調査・2 ステップ再設計計画: [reports/benchmark-redesign-research.md](reports/benchmark-redesign-research.md)）**: ① native 全系列の `peak-memory` が Python 親プロセスの RSS（約 19 MB）を継承して塗りつぶされている（実体は `empty` 1.6 MB・`binary-trees 16` 5.8 MB）、② JS の `artifact-size` が `main.mjs` 単体（全体の約 3%、3.8 KB）しか測らずランタイム等（計 116 KB）を落としている、③ GitHub Actions 共有ランナーの CPU 機種差で同一コードの A/A 比較でも `latency` 38%・`vs-c` 最大 23.5% ブレる（`--testbed` に CPU 機種を含めていないため混在）。④ `build-time`・C/JS 対照・`vs-js`・全サイズ比率・`with Process()` ベースライン・決定論的 `-DEMELA_ALLOC_STATS` が未送信。⑤ `binary-trees` は Emela の `Node(Empty, Empty)` 静的共有で C より割当数が半減している。⑥ `emela_runtime.c` の `em_bins` は `munmap`/`madvise` を持たずピーク後メモリーを保持し続ける。
-- 実用クロス言語ベンチマーク: [realworld-bench/](realworld-bench/)（4 つの実用シナリオを Emela・Rust・Go・Kotlin・TS・Python・Gleam・MoonBit の 8 言語・18 ランタイムで比較。レポート: [reports/v0.30.0-realworld-crosslang.md](reports/v0.30.0-realworld-crosslang.md)）
-- ベンチマーク本体: [bench/src/main.emel](bench/src/main.emel)（15 種の同期・純粋計算系ワークロードを 1 バイナリーに収録。引数で種目と反復回数を受け取るため `ceval` で畳まれない）
-- バージョン比較ランナー: [bench/compare_versions.py](bench/compare_versions.py)（新旧 2 つの `emela` CLI で交互実行・起動時間差引・出力サイズ・`-DEMELA_ALLOC_STATS` を一括計測）
-- 起動時間差引ランナー: [bench/profile_all.py](bench/profile_all.py)（`time.monotonic_ns()` を使用。WSL2 は Wall Clock が約 30 秒おきに数秒前後するため常に Monotonic Clock で計測する）
-- 深掘りプロファイラー: [bench/deep_profile.py](bench/deep_profile.py)（native の `-DEMELA_ALLOC_STATS` ヒープ割り当て統計と Node.js の `--cpu-prof` ホットスポット集計）
-- ツール環境: `node` v26.15.1、`bun` 1.5.0・`hyperfine` 2.0.0・`wasmtime` 52.0.1（[mise.toml](mise.toml)）、`rustc` / `cargo` 1.98.0、`gcc` 14.2.0、`clang` 18.1.3、Intel Core 7 240H（WSL2）
+  - **現行ハーネス（`run.py` / `bench.yml`）の重大欠陥（2027/01/01 実測確認、詳細調査・2 ステップ再設計計画: [benchmark-redesign-research.md](benchmark-redesign-research.md)）**: ① native 全系列の `peak-memory` が Python 親プロセスの RSS（約 19 MB）を継承して塗りつぶされている（実体は `empty` 1.6 MB・`binary-trees 16` 5.8 MB）、② JS の `artifact-size` が `main.mjs` 単体（全体の約 3%、3.8 KB）しか測らずランタイム等（計 116 KB）を落としている、③ GitHub Actions 共有ランナーの CPU 機種差で同一コードの A/A 比較でも `latency` 38%・`vs-c` 最大 23.5% ブレる（`--testbed` に CPU 機種を含めていないため混在）。④ `build-time`・C/JS 対照・`vs-js`・全サイズ比率・`with Process()` ベースライン・決定論的 `-DEMELA_ALLOC_STATS` が未送信。⑤ `binary-trees` は Emela の `Node(Empty, Empty)` 静的共有で C より割当数が半減している。⑥ `emela_runtime.c` の `em_bins` は `munmap`/`madvise` を持たずピーク後メモリーを保持し続ける。
+- 実用クロス言語ベンチマーク: [realworld-bench/](../realworld-bench/)（4 つの実用シナリオを Emela・Rust・Go・Kotlin・TS・Python・Gleam・MoonBit の 8 言語・18 ランタイムで比較。レポート: [reports/v0.30.0-realworld-crosslang.md](../reports/v0.30.0-realworld-crosslang.md)）
+- ベンチマーク本体: [bench/src/main.emel](../bench/src/main.emel)（15 種の同期・純粋計算系ワークロードを 1 バイナリーに収録。引数で種目と反復回数を受け取るため `ceval` で畳まれない）
+- バージョン比較ランナー: [bench/compare_versions.py](../bench/compare_versions.py)（新旧 2 つの `emela` CLI で交互実行・起動時間差引・出力サイズ・`-DEMELA_ALLOC_STATS` を一括計測）
+- 起動時間差引ランナー: [bench/profile_all.py](../bench/profile_all.py)（`time.monotonic_ns()` を使用。WSL2 は Wall Clock が約 30 秒おきに数秒前後するため常に Monotonic Clock で計測する）
+- 深掘りプロファイラー: [bench/deep_profile.py](../bench/deep_profile.py)（native の `-DEMELA_ALLOC_STATS` ヒープ割り当て統計と Node.js の `--cpu-prof` ホットスポット集計）
+- ツール環境: `node` v26.15.1、`bun` 1.5.0・`hyperfine` 2.0.0・`wasmtime` 52.0.1（[mise.toml](../mise.toml)）、`rustc` / `cargo` 1.98.0、`gcc` 14.2.0、`clang` 18.1.3、Intel Core 7 240H（WSL2）
 - コンパイル時間メモ（release、`bench/` 464 行＋std）: `check` 114 ms、`build --target js` 165 ms、`build --target wasm` 205 ms、`build --target native` 6,065 ms（約 96% が `gcc` による `emela_runtime.c` コンパイル）。
 
 ## 現在の進捗（2027/01/03）
 
-### 進行中の作業方針（Emela 本体 PR 一時休止 → `emela-lang/x` 優先）
-
-- **`emela-lang/emela` 本体への新規 PR は一時休止中**: ライセンス改訂（`#1810`・`#1816`: `Apache-2.0 WITH LLVM-exception` ＋ `Apache-2.0 OR 0BSD` ＋ Unicode-3.0 扱い）と collaborator 追加が整うまで待つ方針。再開後に [fork PR #3](https://github.com/TwoSquirrels/emela/pull/3) の上流提出・ベンチマーク Step 2・023 `Ways` 二分木のプロファイル等を再開する。
-- **`emela-lang/x` の 2 worktree 体制で `x/math` を進める**:
-  - `x/`（`main` `4ebc86c`、`origin` = `git@github.com:TwoSquirrels/emela-x.git`、`upstream` = `https://github.com/emela-lang/x.git`）と `x-2/`（`4ebc86c`、detached HEAD）をセットアップ済み（`.gitignore` にも `/x-2/` 追加済み）。
-  - **次の実装予定（それぞれ別 PR）**: `x/math/README.md` の「今後」に明記されている 4 領域（① `hypot`、② 剰余 `fmod` / `remainder`、③ 誤差関数 `erf` / `erfc`、④ ガンマ関数 `tgamma` / `lgamma`）をまず `x/`（`hypot`）と `x-2/`（剰余）から 2 並列で進める。
-  - **`x/math` の品質基準**: 純粋 Emela の IEEE 754 binary64 演算だけで書き、JS / WASM / native（`-O3` 込み）でビット単位完全一致を保証する。FreeBSD `msun`（`e_hypot.c` 等）由来で各ファイル先頭に著作権表示を載せ、MPFR / mpmath 高精度基準値との ulp 誤差・特別値（±0・±∞・NaN・非正規化数）をテストする。
-  - **その後の `x` 優先順**: 整数系 `gcd` / `lcm` / `isqrt`（`Math.Numeric` の `Integral` trait＋ジェネリクス案、`x#82` 反応待ち）→ `deque`（2 本 `List`、`x#84`）・`heap`（Leftist/Pairing ヒープ、`x#83`）・`prng`（`x#86`）→ `bigint`（`spec#131` の JS in-place `Array` と `spec#208` の `leading_zeros` 整備後の方が二度手間が少ない、`x#85`）。
+- **`emela-lang/emela` 本体への新規 PR は一時休止中**（ライセンス改訂 `#1810`・`#1816` と collaborator 追加待ち。その間の `emela-lang/x` 作業は [dev.md](dev.md) へ）。再開後に [fork PR #3](https://github.com/TwoSquirrels/emela/pull/3) の上流提出・ベンチマーク Step 2・023 `Ways` 二分木のプロファイル等を再開する。
 
 ### Open PR（Ready、`#1641`・`#1766` 込み `252dc5eb5` ベース）
 
@@ -46,8 +39,7 @@
 ### 上流の直近状況
 
 - 統合最適化 PR `#1641` および scheduler 最適化 `#1766`（`cell_fields`・`tail_suspend`・`EnumDef::is_mutable`）が `upstream/main` へマージ済み。
-- **v0.30.0（Alice）リリース済み**（2026/12/31、`3c45233eb`）。`v0.29.3` → `v0.30.0` の全体比較（15 種目＋実用 4 シナリオ）は [reports/v0.30.0-runtime-perf.md](reports/v0.30.0-runtime-perf.md) に、実用 4 シナリオの 8 言語比較は [reports/v0.30.0-realworld-crosslang.md](reports/v0.30.0-realworld-crosslang.md) に記録済み。`v0.30.0` 後、IR 構成の整理・見直し期間に入る予定。
-- **既存 `emela-lang/spec` 提案（重複起票回避メモ）**: `spec#44`/`#47`（`Float.sqrt`・数学マイルストーン）、`spec#45`（IEEE ビット列）、`spec#131`（`Array.generate` / `Array.swap` / JS in-place）、`spec#159`（`Array.update` + ネスト O(1)）、`spec#160`/`#166`（optimization remarks）、`spec#162`（`Float.fma`）、`spec#163`（`Std.Array2d`）、`spec#165`（`Std.HashMap`/`HashSet`）、`spec#194`（`newable-handler`）。
+- **v0.30.0（Alice）リリース済み**（2026/12/31、`3c45233eb`）。`v0.29.3` → `v0.30.0` の全体比較（15 種目＋実用 4 シナリオ）は [reports/v0.30.0-runtime-perf.md](../reports/v0.30.0-runtime-perf.md) に、実用 4 シナリオの 8 言語比較は [reports/v0.30.0-realworld-crosslang.md](../reports/v0.30.0-realworld-crosslang.md) に記録済み。`v0.30.0` 後、IR 構成の整理・見直し期間に入る予定。
 - **設計メモ: `Option` / `None` とニッチ最適化**: `None` 自体は全 3 ターゲットで既に静的シングルトンで確保ゼロ（C `EM_NONE`、JS `$None`、WASM 静的 `None`）。実際に確保が残るのは `Some(x)` 側で、参照型 `Option[Ref]` はニッチ最適化（`None = NULL`、`Some(ptr) = ptr`）で `#1777` 無しでも 1 語化でき、スカラー型 `Option[Int]` やタプル `(A, B)` は `#1777` の多値返しでゼロ確保化できる（独立・補完関係）。JS は空リスト `[]` が `null` のため `None = null` は衝突し、`$None` シングルトンを番兵にする（`#1741`）。
 - 次の設計潮流: UI（Calyx / antiwebui-emelx）絡みで、`Task` 起動コスト（`Task.race` の 3 fiber → 1 fiber 化や未使用 `suspend fn` によるファイバー生成問題）、`spec#194`、RC ＋ 部分的循環参照 GC（静的解析での対象絞り込み）が活発に議論されている。
 
@@ -68,15 +60,14 @@
 | `#1624` | LIR 共有解析 `owned_append` ＋ native / WASM の 2 項 `String.append`・3 項以上 `Concat` in-place 成長 | 200k 回 3 項補間: C 36.7 s → 11.2 ms（3,280x）、WASM 8.7 s → 20.8 ms（420x） |
 | `#1776` | `Std.Bytes` hex・Base64 変換の配列化 ＋ 非公開 `Bytes.from_array`（上限超過時 `panic`） | `#1641` 上で `bytes_codec` 3.3〜8.3x、native 割り当て −99.96%、ピークメモリー 1/2〜1/4、全ターゲットサイズ縮小 |
 
-### 起票済み Open Issue
+### 起票済み Open Issue（性能関連）
 
 - `#1609`: LIR 参照込み直積型・`Option` の非ボックス多値返し（`#1777` で実装・レビュー待ち）
 - `#1610`: コンストラクター末尾自己再帰の 1 パスループ化（TRMC）
 - `#1739`: JS ローカルに閉じたタプル・レコードの割り当て削減（JS 向け SRA）
 - `#1740`: JS 関数・ループ内で閉じた `Int64` の 32-bit 整数ペア化（`BigInt` 回避）
 - `#1741`: JS `Option[T]`・フィールドなし enum の非ボックス表現
-- `#1807`: ドキュメント全般（`docs/`・`README.md` 等）の作業メモ混入・事実矛盾・古い記述の棚卸し報告
-- `#1446`・`#1448`、`spec#101`、`spec#198`（文字列・数値変換 API 整理）、`spec#199`（ビルドキャッシュ・分割コンパイルと `[target.native.cc]` 仕様整理）、`spec#203`（`Std.Command` 拡張相談）、`spec#205`（`List` 不足 API 整理）、`spec#206`（`Std.Array` 不足 API 整理）、`spec#207`（`Std.Map` / `Std.Set` 不足 API 整理）、`spec#208`（数値型 `core` 不足 API 整理）、`x#82`（`math` 拡充）・`x#83`（`heap`）・`x#84`（`deque`）・`x#85`（`bigint`）・`x#86`（`prng`）
+- `#1446`・`#1448`、`spec#101`（性能関連の過去起票。その他の `spec` / `x` / ドキュメント系 Issue は [dev.md](dev.md) を参照）
 
 ## 実コード観察から見えたイディオムのギャップと優先順位
 
@@ -88,7 +79,7 @@
 - **AI が自然と踏みやすい崖**: ループ内での `acc.append([x])`（O(n²)、`Request.add_header` や `x/sql` に既出）、前置補間 `"#{x},#{acc}"`（O(n²)）、ループ内 `List.get(i)` / `List.length`、タプル再構築を伴う非末尾再帰（`span` 等、スタック消費）。
 - **`Array` より `List`（特に捕捉付きラムダの `List.fold`）が圧倒的**: `selfhost` で `List.*` 580 回（`List.fold` 149、`List.reverse` 122、`List.flatten` 87、`List.append` 81、`List.map` 74）。`Option` と `fail` / `escape` / `with` も現行 `x/` では極めて高密度（`None` 333 / `Some` 285 / `with` 237 / `fail` 193 / `escape` 116）。
 - **アルゴリズム記述で「本来素直に書きたい形」（生存者バイアスを外した目標）**: 状態変数が多い複雑なアルゴリズム（DP・Dijkstra・Union-Find・パーサーカーソル等）は `loop` での多引数バケツリレーより **局所 `scoped with` + `State`** の方が見通しがよく、単純な反復＋早期終了は **`for` + `Seq`（`break` 付き）** が素直。現状の都合でこれらを避けさせるのではなく、「ローカルに閉じた `State`（特に `State[Array[T]]` の `update`）を in-place ローカル変数へ落とす」「純粋な `for` / `Seq` をファイバー生成なしの通常ループへ融合する」ことを最適化の目標に据える。
-- **典型 90 問（001〜030、v0.30.0）からの実戦フィードバック（詳細・構文/標準ライブラリ/診断の論点含む: [reports/v0.30.0-typical90-feedback.md](reports/v0.30.0-typical90-feedback.md)）**:
+- **典型 90 問（001〜030、v0.30.0）からの実戦フィードバック（詳細・構文/標準ライブラリ/診断の論点含む: [v0.30.0-typical90-feedback.md](v0.30.0-typical90-feedback.md)）**:
   - **native の実用速度と `Array.set` in-place**: 全 30 問が最大入力で 1 秒以内に完走（多くが `g++ -O2` 並み〜上回る）。`List.fold` 累積値・タプル・`opaque type`（`Dsu`）・更新直前読み出し・入れ子 `loop` で native の in-place 更新が効いており、004 では `State` を使う `dyn handler`（`Scanner`）の約 400 万回呼び出しも 1 秒未満に収まった。
   - **JS の `Array.set` 全体コピーによる O(n²) の崖**: 003（10 万頂点の隣接リスト構築＋BFS）で native 0.10〜0.15 s に対し JS **36.67 s**。`List.fold` の累積値や BFS タプル `(next, dist)` 経由の `Array.set` が現行 `linear_arrays` から漏れて毎回全体コピーになっている。既定ターゲットが JS のため影響が大きい。
   - **小さな `enum` 木の大量作り替え（023 `Ways` 二分木）**: native で配列版 0.84〜1.07 s に対し `enum` 木版 A が 19.64 s・版 C が **26.87 s**（約 20〜30 倍）。`skip` / `merge` / `place` での Perceus `reuse` 不発・補助関数 `vacant` / `king` による RC 増減・中間ノード生成が疑われており、実コードの好再現ケース（現行 `binary-trees` が木変換の `reuse` を測れていない裏付けでもある）。
@@ -124,17 +115,6 @@
 - **`Bytes` ゼロコピー・スライス化（`spec#161`）**: C / WASM では `Bytes` と `String` が同じ `EM_KIND_STRING` のため、`Bytes` だけビュー化すると `decode_valid_utf8`（現在 `dup` のみ）がコピーに退行して逆効果になる。また 1 MiB バッファの小さなスライスが元バッファをピン留めする問題（Java 7u6 が廃止した理由と同じ）もある。C / WASM のビューは IR 再設計で `String` と一体検討すべき。JS では一時 `subarray` による `decode_valid_utf8_range` がピン留め無し・spec 依存無しで 9〜11 倍と即効性が高い。
 - **手続き間唯一所有（Core IR 共通化 vs LIR）— 保留メモ**: Core IR 側で手続き間の静的唯一所有（`Fresh` / `Unique` / `Shared` 要約＋不動点）を持てば、JS でも `linear_arrays` を超えて関数跨ぎの `Array.set`・レコード・`List`・`Map` の in-place 更新をゼロオーバーヘッドで解禁できる（同一型・同一コンストラクター再利用に限定し、Old Space ライトバリア退行は実測確認）。ただし LIR 側にも未実装設計メモ（`docs/ir-optimization-unique-design.md`、OQ8 で JS を別トラック扱い）があるため、二重実装を避けるために着手前に新 IR 側とすり合わせる（`#1807` と優先タスクが片づくまで保留）。
 
-## 他言語（新興・AI 向け言語）から得た参考知見（一次確認済み）
-
-`iyi`（`iyilang/iyi`）・`anomalyco/blood`（`blood-lang.org`）・`Lisette`（`ivov/lisette`）・`Dewdrop`（`dewdrop.sh`）・`jkindrix/blood`・`Nax`（旧 Nature）の一次資料を確認し、Emela に活かせそうな要素と反面教師を整理したメモ。
-
-- **決定論的アロケーション上限テスト（`anomalyco/blood` `@budget(max_heap_allocs: 0)`）**: 実行時間ベンチマークの CI 揺れと無縁に、Perceus RC の in-place 再利用崩れや意図しないヒープ確保をテスト失敗（トラップ）として即検知できる。Emela 既存の `EMELA_LEAK_CHECK` / `-DEMELA_ALLOC_STATS` の延長で特に相性がよい。
-- **エフェクト駆動のカオステスト（`iyi test --chaos=SEED`）とモデル検査・ミューテーション検査（`anomalyco/blood` `pkg/verify` / `verify.breaks`）**: Emela の協調的 `Std.Task` はスケジューラー差し替えでシード付き実行順揺らしを入れやすく、不変データ中心のため有限状態 BFS や空虚テスト検知とも相性がよい。
-- **分割コンパイル・純粋テストキャッシュ（`iyi` `.iyimod` インターフェース分離・`test --affected`、`anomalyco/blood` 定義単位ストア）**: Emela は `uses` からホスト副作用なしの純粋テストを静的に 100% 判定でき、公開境界の型・`fails`・`uses` ハッシュによる early cutoff は `spec#199` やセルフホスト後のテスト高速化に直結する。`Lisette` のプロジェクト横断・パッケージ単位遅延デコード stdlib キャッシュも参考になる。
-- **AI 向け診断・高密度コンテキスト・リポジトリ衛生（`iyi` `check -f json` の `suggested_edit` / `mod context --json`、`jkindrix/blood` `KNOWN_LIMITATIONS.md` / `GAP-*` / `./tools/health.sh`）**: Emela 既存の `emela compiler` JSON への `suggested_edit` 追加、`emela doc` の公開シグネチャ＋エフェクト行だけの高密度出力、および `#1807` 再発防止のドキュメント乖離自動検知として低コストに取り入れられる。
-- **中長期・検証系（`Dewdrop` `proof_opt_bridge`、`Lisette` `bindgen`）**: 検証済み事実（区間・配列長等）をオプティマイザへ橋渡しして境界チェック等を削る設計や、FFI 境界の自動生成＋補足オーバーライドは中長期の参考になる。
-- **反面教師**: `jkindrix/blood` の `setjmp`/`longjmp` エフェクト実装（8 バイト超の値が `resume` を跨げずジェネレーターも詰む → Emela の状態機械/CPS 路線を維持）、`Nax` の `.n`（GC）/ `.x`（手動 `deinit`）二重モード（エコシステム分断 → Perceus 単一モデルを維持）。
-
 ## 棄却・見送りした仮説と教訓
 
 - **C ランタイム `em_alloc` インライン化・`em_desc` `ref_mask` 圧縮**: `-flto` 上限でも 0.97〜1.13x 止まり、インライン化は `.text` +6〜7% で 2% 基準超過かつ `vm_match` 0.86x 退行。`ref_mask` は `bytes_codec` 0.86x・`json_roundtrip` 0.93x 退行。
@@ -146,10 +126,10 @@
 
 ## 最新ベースライン（`v0.29.3` → `main` `2c0b94271`、2026/12/31 計測）
 
-詳細は再現手順付きの [reports/v0.30.0-runtime-perf.md](reports/v0.30.0-runtime-perf.md) を参照。
+詳細は再現手順付きの [reports/v0.30.0-runtime-perf.md](../reports/v0.30.0-runtime-perf.md) を参照。
 
 - **汎用 11 ワークロード幾何平均**: native **2.32x**、WASM **2.33x**、Node.js **1.52x**、Bun **1.63x**（出力サイズ: native −6.4% / WASM −10.4% / JS −11.9%）。
 - **特に大きい改善**: `json_roundtrip`（native 15.32x、割り当て −94.3%）、`bytes_codec`（native 15.32x、割り当て −99.97%）、`list_ops`（native 3.16x / WASM 3.39x、割り当て −80.4%）、`array_chain_fold`（Node 4.58x / Bun 3.28x、割り当て −99.7%）。
 - **重点 4 パターン**: `string_concat_loop`（native 522.72x / WASM 52.15x）、`array_set_loop`（Bun 23.04x / Node 5.56x）、`map_union`（native 41.18x / WASM 16.93x）、`record_array_update`（native 12.89x / Bun 15.86x、割り当て −99.995%）。
-- **実用 4 シナリオ `v0.29.3` → `v0.30.0`（[reports/v0.30.0-runtime-perf.md](reports/v0.30.0-runtime-perf.md)）**: 定常処理時間の幾何平均で native **4.65x**・WASM **3.28x**・Node.js **2.52x**・Bun **2.93x**（`json_pipeline` native 17.60x / 割り当て −95.9%、`frame_codec` native 4.94x / 割り当て −85.7%、`log_analyzer` 2.60x、`ast_eval` 2.08x）。
-- **8 言語実用比較（[reports/v0.30.0-realworld-crosslang.md](reports/v0.30.0-realworld-crosslang.md)）**: Emela native は `json_pipeline` 8.28 ms・`log_analyzer` 14.67 ms・`ast_eval` 15.47 ms で Go / Rust / MoonBit native の 1.0〜1.6 倍帯・Kotlin 以上（バイナリー 350.5 KiB 最小）。一方、`frame_codec`（29.77 ms、Go/Rust 比 6.0〜7.2 倍）は `Std.Bytes` に `fold` がなく `Bytes.to_list |> List.fold` になったコスト、JS ターゲット（TS 比 Node 1.4〜8.6 倍 / Bun 1.5〜21.3 倍）は `#1739`・`#1741` の伸びしろが明確に表れた。
+- **実用 4 シナリオ `v0.29.3` → `v0.30.0`（[reports/v0.30.0-runtime-perf.md](../reports/v0.30.0-runtime-perf.md)）**: 定常処理時間の幾何平均で native **4.65x**・WASM **3.28x**・Node.js **2.52x**・Bun **2.93x**（`json_pipeline` native 17.60x / 割り当て −95.9%、`frame_codec` native 4.94x / 割り当て −85.7%、`log_analyzer` 2.60x、`ast_eval` 2.08x）。
+- **8 言語実用比較（[reports/v0.30.0-realworld-crosslang.md](../reports/v0.30.0-realworld-crosslang.md)）**: Emela native は `json_pipeline` 8.28 ms・`log_analyzer` 14.67 ms・`ast_eval` 15.47 ms で Go / Rust / MoonBit native の 1.0〜1.6 倍帯・Kotlin 以上（バイナリー 350.5 KiB 最小）。一方、`frame_codec`（29.77 ms、Go/Rust 比 6.0〜7.2 倍）は `Std.Bytes` に `fold` がなく `Bytes.to_list |> List.fold` になったコスト、JS ターゲット（TS 比 Node 1.4〜8.6 倍 / Bun 1.5〜21.3 倍）は `#1739`・`#1741` の伸びしろが明確に表れた。

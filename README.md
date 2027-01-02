@@ -10,14 +10,14 @@
 ## 含まれるもの
 
 - [AGENTS.md](AGENTS.md) — 開発ワークスペースの前提・手順・PR 点検項目のメモ
-- [perf-notes.md](perf-notes.md) — ベンチマーク計測結果・最適化候補・進捗メモ
-- [reports/](reports/) — 再現手順付きの性能計測レポート
+- [notes/](notes/) — 流動的な作業メモ（[perf.md](notes/perf.md)・[dev.md](notes/dev.md)・テーマ別の調査メモ）
+- [reports/](reports/) — 外部共有用の再現手順付き性能計測レポート
 - [bench/](bench/) — 全ターゲット（native / WASM / Node / Bun）比較用ベンチマークとプロファイルスクリプト
 - [realworld-bench/](realworld-bench/) — 8 言語・18 ランタイム対応の実用ワークロード比較ベンチマーク
 - [mise.toml](mise.toml) — ツールバージョン管理（`bun`・`erlang`・`gleam`・`hyperfine`・`kotlin`・`wasmtime`）
 - [setup.sh](setup.sh) — 関連リポジトリーの clone と worktree 作成スクリプト
 
-クローンした各リポジトリー（`emela/`・`emela-2/`・`spec/`・`x/`）および非公開メモ（`private/`）は `.gitignore` で除外しています。
+クローンした各リポジトリー（`emela/`・`emela-2/`・`spec/`・`x/`・`x-2/`）および非公開メモ（`private/`）は `.gitignore` で除外しています。
 
 ## セットアップ
 
