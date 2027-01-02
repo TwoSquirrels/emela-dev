@@ -12,7 +12,7 @@
 
 ### `x/math` の拡充（最優先・4 本の個別 PR）
 
-`x/math/README.md` の「今後」に明記されている 4 領域をそれぞれ独立した PR で実装する。まず `x/`（`hypot`）と `x-2/`（`remainder`）の 2 並列で着手する。
+`x/math/README.md` の「今後」に明記されている 4 領域をそれぞれ独立した PR で実装する。`x#82` へ方針補足コメントを投稿済みで、`x/`（`feat/math-hypot`）と `x-2/`（`feat/math-remainder`）の 2 並列で実装中。
 
 1. `hypot(x, y)`
    - FreeBSD `e_hypot.c` は最大誤差 1.21 ulp（Zimmermann 誤差表）で弱く、ホスト `Math.hypot` も Node 26.15.1 と Bun 1.5.0 で結果が異なるため不採用。
