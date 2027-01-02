@@ -18,5 +18,11 @@ if [ ! -d spec ]; then
 fi
 
 if [ ! -d x ]; then
-  git clone https://github.com/emela-lang/x.git x
+  git clone git@github.com:TwoSquirrels/emela-x.git x
+  git -C x remote add upstream https://github.com/emela-lang/x.git
+  git -C x fetch upstream main
+fi
+
+if [ ! -d x-2 ]; then
+  git -C x worktree add --detach ../x-2 main
 fi
