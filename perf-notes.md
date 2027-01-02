@@ -32,6 +32,7 @@
 ### Open PR（Ready、`#1641`・`#1766` 込み `252dc5eb5` ベース）
 
 - **`#1777`（`emela-2/`、`perf/lir-multi-value-return`、Resolves `#1609`）**: LIR 複数結果基盤（`Function::results`・`Term::Return(Vec<Operand>)`・`Stmt::Let::dsts`）＋ `multi_return` パス（既定上限 2 語）。`#1641` 上で WASM 参照入りレコード 2.17x、`bytes_codec` 割り当て −17%（1.08x / 1.09x）、mostly-`None` 木探索 8,002 → 2、コードサイズ縮小（C −0.07% / WASM −0.14% / ベンチバイナリー −1.0%）。CI・CodeRabbit・独立 Gemini レビューすべて緑、`MERGEABLE` でレビュー待ち。
+- **[fork PR #3](https://github.com/TwoSquirrels/emela/pull/3)（`emela/`、`bench/problems-and-policy`、Draft）**: ベンチマークハーネス修正（`launch.c` による `peak-memory` 親 RSS 汚染修正、JS 全 `.mjs` 合計 `artifact-size`、CPU モデル別 Bencher `--testbed`、`-DEMELA_ALLOC_STATS` の `allocations`、`build-time`・C/JS 対照・`vs-js`・`empty-process`・C なし問題対応・`benchmark/README.md` 更新）。上流がライセンス改訂準備（`#1810`・`#1816`）で一時的に外部 PR 作成を制限しているため fork に Draft 保管中。解除後に上流へ提出予定。
 
 ### 上流の直近状況
 
@@ -64,7 +65,7 @@
 - `#1740`: JS 関数・ループ内で閉じた `Int64` の 32-bit 整数ペア化（`BigInt` 回避）
 - `#1741`: JS `Option[T]`・フィールドなし enum の非ボックス表現
 - `#1807`: ドキュメント全般（`docs/`・`README.md` 等）の作業メモ混入・事実矛盾・古い記述の棚卸し報告
-- `#1446`・`#1448`、`spec#101`、`spec#198`（文字列・数値変換 API 整理）、`spec#199`（ビルドキャッシュ・分割コンパイルと `[target.native.cc]` 仕様整理）
+- `#1446`・`#1448`、`spec#101`、`spec#198`（文字列・数値変換 API 整理）、`spec#199`（ビルドキャッシュ・分割コンパイルと `[target.native.cc]` 仕様整理）、`spec#203`（`Std.Command` 拡張相談）
 
 ## 実コード観察から見えたイディオムのギャップと優先順位
 
