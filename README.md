@@ -1,6 +1,6 @@
 # emela-dev
 
-[Emela](https://github.com/emela-lang/emela) の性能調査・開発作業に使う **TwoSquirrels 個人用の開発ワークスペース** です。バックアップ・環境移行・作業メモの保管を目的としています。
+[Emela](https://github.com/emela-lang/emela) および関連リポジトリーの開発・調査に使う **TwoSquirrels 個人用の開発ワークスペース** です。バックアップ・環境移行・作業メモの保管を目的としています。
 
 ## レポート
 
@@ -11,7 +11,7 @@
 
 - [AGENTS.md](AGENTS.md) — 開発ワークスペースの前提・手順・PR 点検項目のメモ
 - [notes/](notes/) — 流動的な作業メモ（[perf.md](notes/perf.md)・[dev.md](notes/dev.md)・テーマ別の調査メモ）
-- [reports/](reports/) — 外部共有用の再現手順付き性能計測レポート
+- [reports/](reports/) — 外部共有用のレポート
 - [bench/](bench/) — 全ターゲット（native / WASM / Node / Bun）比較用ベンチマークとプロファイルスクリプト
 - [realworld-bench/](realworld-bench/) — 8 言語・18 ランタイム対応の実用ワークロード比較ベンチマーク
 - [mise.toml](mise.toml) — ツールバージョン管理（`bun`・`erlang`・`gleam`・`hyperfine`・`kotlin`・`wasmtime`）

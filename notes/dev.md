@@ -1,10 +1,10 @@
 # Emela 開発・仕様・エコシステムメモ
 
-このファイルは、パフォーマンス最適化以外の Emela 開発作業（`emela-lang/x` のパッケージ開発、`emela-lang/spec` への提案・相談、リポジトリー全体の進捗、他言語から得たツール・設計面の参考知見）をセッション横断で引き継ぐための作業メモである。性能調査・ベンチマーク・最適化の詳細は [perf.md](perf.md) に分けている。
+このファイルは、Emela および関連リポジトリーの開発作業（`emela-lang/x` のパッケージ開発、`emela-lang/spec` への提案・相談、リポジトリー全体の進捗、他言語から得たツール・設計面の参考知見など）をセッション横断で引き継ぐための作業メモである。性能調査・ベンチマーク・最適化に関するメモは [perf.md](perf.md) に分けている。
 
 ## 現在の作業方針とワークツリー（2027/01/03）
 
-- **`emela-lang/emela` 本体への新規 PR は一時休止中**: ライセンス改訂（`#1810`・`#1816`: `Apache-2.0 WITH LLVM-exception` ＋ `Apache-2.0 OR 0BSD` ＋ Unicode-3.0 の扱い）と collaborator 追加が整うまで待つ方針。再開後に [fork PR #3](https://github.com/TwoSquirrels/emela/pull/3)（ベンチマークハーネス修正）の上流提出や性能タスクを再開する。
+- **`emela-lang/emela` 本体への新規 PR は一時休止中**: ライセンス改訂（`#1810`・`#1816`: `Apache-2.0 WITH LLVM-exception` ＋ `Apache-2.0 OR 0BSD` ＋ Unicode-3.0 の扱い）と collaborator 追加が整うまで待つ方針。再開後に [fork PR #3](https://github.com/TwoSquirrels/emela/pull/3)（ベンチマークハーネス修正）の上流提出や本体側の開発タスクを再開する。
 - **現在の主戦場は `emela-lang/x`（2 worktree 体制）**:
   - `x/`（`main` `4ebc86c`、`origin` = `git@github.com:TwoSquirrels/emela-x.git`、`upstream` = `https://github.com/emela-lang/x.git`）と `x-2/`（`4ebc86c`、detached HEAD）をセットアップ済み（[setup.sh](../setup.sh) と [.gitignore](../.gitignore) にも反映済み）。
 
@@ -51,7 +51,7 @@
 - `x#85`: 任意精度整数（`bigint`）パッケージの追加
 - `x#86`: シード付き疑似乱数（`prng`）パッケージの追加
 
-### `emela-lang/emela`（非性能）
+### `emela-lang/emela`
 
 - `#1807`: ドキュメント全般（`docs/`・`README.md` 等）の作業メモ混入・事実矛盾・古い記述の棚卸し報告
 
